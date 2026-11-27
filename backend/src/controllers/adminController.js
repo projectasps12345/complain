@@ -1,5 +1,6 @@
 const db = require('../models/db');
 const escalationService = require('../services/escalationService');
+const notificationService = require('../services/notificationService');
 
 class AdminController {
   /**
@@ -143,6 +144,21 @@ class AdminController {
         req.user.id
       );
 
+      if (complaint.citizen_id) {
+        notificationService.notifyUser(complaint.citizen_id, {
+          title: 'Department Updated',
+          message: `Your complaint #${complaint.tracking_id} was reassigned to ${dept.name} by Admin.`,
+          link: `/complaints/${complaint.id}`,
+          type: 'info'
+        });
+      }
+      notificationService.notifyDepartmentOfficers(dept.id, {
+        title: 'New Departmental Case Routed',
+        message: `Admin routed #${complaint.tracking_id} (${complaint.category}) to ${dept.name}.`,
+        link: `/officer-dashboard`,
+        type: complaint.priority === 'CRITICAL' ? 'critical' : 'info'
+      });
+
       const updated = db.prepare('SELECT * FROM complaints WHERE id = ?').get(complaint.id);
       res.json({
         message: `Department reassigned to ${dept.name}`,
@@ -193,6 +209,24 @@ class AdminController {
         req.user.name || 'Admin',
         req.user.id
       );
+
+      const pType = priority === 'CRITICAL' ? 'critical' : priority === 'HIGH' ? 'warning' : 'info';
+      if (complaint.citizen_id) {
+        notificationService.notifyUser(complaint.citizen_id, {
+          title: `Priority Updated to ${priority}`,
+          message: `Admin updated #${complaint.tracking_id} priority to ${priority} (${slaHours}h SLA).`,
+          link: `/complaints/${complaint.id}`,
+          type: pType
+        });
+      }
+      if (complaint.officer_id) {
+        notificationService.notifyUser(complaint.officer_id, {
+          title: `Admin Priority Override (${priority})`,
+          message: `Admin changed #${complaint.tracking_id} priority to ${priority}.`,
+          link: `/complaints/${complaint.id}`,
+          type: pType
+        });
+      }
 
       const updated = db.prepare('SELECT * FROM complaints WHERE id = ?').get(complaint.id);
       res.json({ message: `Priority overridden to ${priority}`, complaint: updated });
@@ -275,14 +309,21 @@ class AdminController {
         req.user.id
       );
 
-      db.prepare(`
-        INSERT INTO notifications (user_id, title, message, link)
-        VALUES (?, 'New Task Assigned', ?, ?)
-      `).run(
-        officer.id,
-        `You have been assigned to complaint #${complaint.tracking_id} (${complaint.category}).`,
-        `/officer`
-      );
+      notificationService.notifyUser(officer.id, {
+        title: 'New Task Assigned',
+        message: `You have been assigned to complaint #${complaint.tracking_id} (${complaint.category}).`,
+        link: `/officer-dashboard`,
+        type: complaint.priority === 'CRITICAL' ? 'critical' : 'info'
+      });
+
+      if (complaint.citizen_id) {
+        notificationService.notifyUser(complaint.citizen_id, {
+          title: 'Field Officer Assigned',
+          message: `Officer ${officer.name} has been assigned to your complaint #${complaint.tracking_id}.`,
+          link: `/complaints/${complaint.id}`,
+          type: 'info'
+        });
+      }
 
       const updated = db.prepare('SELECT * FROM complaints WHERE id = ?').get(complaint.id);
       res.json({ message: `Assigned to ${officer.name}`, complaint: updated });

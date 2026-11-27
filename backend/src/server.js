@@ -48,6 +48,8 @@ app.use('/api/location', locationRoutes);
 app.use('/api/locations', locationRoutes);
 const evidenceRoutes = require('./routes/evidenceRoutes');
 app.use('/api/evidence', evidenceRoutes);
+const notificationRoutes = require('./routes/notificationRoutes');
+app.use('/api/notifications', notificationRoutes);
 
 const mlClient = require('./services/mlClient');
 const aiAssistantService = require('./services/aiAssistantService');

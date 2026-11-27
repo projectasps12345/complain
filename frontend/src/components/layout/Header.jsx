@@ -21,6 +21,7 @@ import {
   ExternalLink
 } from 'lucide-react';
 import { StatusBadge } from '../ui/StatusBadge';
+import NotificationBell from '../common/NotificationBell';
 
 export default function Header({ 
   currentRoute, 
@@ -249,101 +250,8 @@ export default function Header({
             {isDark ? <Sun size={16} color="#f59e0b" /> : <Moon size={16} color="var(--color-accent)" />}
           </button>
 
-          {/* Notifications Bell */}
-          <div ref={notifRef} style={{ position: 'relative' }}>
-            <button
-              onClick={() => setShowNotifications(!showNotifications)}
-              className="btn btn-ghost btn-sm"
-              style={{
-                position: 'relative',
-                padding: '6px',
-                borderRadius: 'var(--radius-sm)',
-                color: 'var(--text-secondary)'
-              }}
-              title="Notifications & SLA Updates"
-              aria-label="Open notifications"
-            >
-              <Bell size={16} />
-              <span style={{
-                position: 'absolute',
-                top: '5px',
-                right: '5px',
-                width: '7px',
-                height: '7px',
-                borderRadius: '50%',
-                backgroundColor: 'var(--color-danger)'
-              }} />
-            </button>
-
-            {showNotifications && (
-              <div 
-                className="gov-card header-dropdown-menu" 
-                style={{
-                  position: 'absolute',
-                  top: '100%',
-                  right: 0,
-                  marginTop: '8px',
-                  width: 'min(92vw, 360px)',
-                  padding: '14px',
-                  zIndex: 1010
-                }}
-              >
-                <div style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  paddingBottom: '10px',
-                  borderBottom: '1px solid var(--border-subtle)',
-                  marginBottom: '10px'
-                }}>
-                  <strong style={{ fontSize: '0.875rem', color: 'var(--text-primary)' }}>
-                    Civic Updates & Alerts
-                  </strong>
-                  <span style={{ fontSize: '0.75rem', color: 'var(--color-accent)', fontWeight: 600 }}>
-                    Live Watchdog
-                  </span>
-                </div>
-
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                  <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-start' }}>
-                    <AlertTriangle size={16} color="var(--color-warning)" style={{ flexShrink: 0, marginTop: '2px' }} />
-                    <div>
-                      <div style={{ fontSize: '0.8125rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-                        PWD Work Order Dispatched
-                      </div>
-                      <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                        Station Road surface repair assigned under 24h SLA.
-                      </div>
-                    </div>
-                  </div>
-
-                  <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-start' }}>
-                    <CheckCircle2 size={16} color="var(--color-success)" style={{ flexShrink: 0, marginTop: '2px' }} />
-                    <div>
-                      <div style={{ fontSize: '0.8125rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-                        Solid Waste Cleared
-                      </div>
-                      <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                        Ward 4 market bin emptied and disinfected.
-                      </div>
-                    </div>
-                  </div>
-
-                  <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-start' }}>
-                    <ShieldCheck size={16} color="var(--color-accent)" style={{ flexShrink: 0, marginTop: '2px' }} />
-                    <div>
-                      <div style={{ fontSize: '0.8125rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-                        Police Jurisdiction Synced
-                      </div>
-                      <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                        447 Police Stations active across West Bengal districts.
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
+          {/* Live Role-Aware Notifications Bell */}
+          <NotificationBell setCurrentRoute={setCurrentRoute} />
 
           {/* User Account / Profile Menu */}
           {user ? (

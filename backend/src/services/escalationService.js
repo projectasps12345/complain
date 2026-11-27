@@ -1,4 +1,5 @@
 const db = require('../models/db');
+const notificationService = require('./notificationService');
 
 class EscalationService {
   /**
@@ -8,7 +9,7 @@ class EscalationService {
     const now = new Date().toISOString();
 
     const overdueComplaints = db.prepare(`
-      SELECT id, tracking_id, title, priority, status, sla_deadline, is_escalated, escalation_level, department_id, citizen_id
+      SELECT id, tracking_id, title, priority, status, sla_deadline, is_escalated, escalation_level, department_id, citizen_id, officer_id, category
       FROM complaints
       WHERE status NOT IN ('Resolved', 'Rejected')
         AND sla_deadline IS NOT NULL
@@ -68,13 +69,36 @@ class EscalationService {
           `⚠️ SLA Violation Detected! Ticket automatically escalated to Level ${targetLevel} (${levelTitle}).`
         );
 
-        // Notify citizen
-        notifStmt.run(
-          c.citizen_id,
-          'Complaint Escalated',
-          `Your complaint #${c.tracking_id} exceeded resolution SLA and was automatically escalated to ${levelTitle}.`,
-          `/complaints/${c.id}`
-        );
+        // Notify Citizen, Assigned Officer / Department, and Admins
+        notificationService.notifyUser(c.citizen_id, {
+          title: 'Complaint Escalated ⏰',
+          message: `Your complaint #${c.tracking_id} exceeded resolution SLA and was automatically escalated to ${levelTitle}.`,
+          link: `/complaints/${c.id}`,
+          type: 'warning'
+        });
+
+        if (c.officer_id) {
+          notificationService.notifyUser(c.officer_id, {
+            title: `SLA Escalation (Level ${targetLevel}) ⏰`,
+            message: `Ticket #${c.tracking_id} breached SLA and escalated to ${levelTitle}. Action required.`,
+            link: `/complaints/${c.id}`,
+            type: 'critical'
+          });
+        } else if (c.department_id) {
+          notificationService.notifyDepartmentOfficers(c.department_id, {
+            title: `Department SLA Escalation (Level ${targetLevel})`,
+            message: `#${c.tracking_id} exceeded SLA and escalated to ${levelTitle}.`,
+            link: `/officer-dashboard`,
+            type: 'warning'
+          });
+        }
+
+        notificationService.notifyAdmins({
+          title: `🚨 SLA Violation (Level ${targetLevel})`,
+          message: `#${c.tracking_id} (${c.category || 'Civic Issue'}) breached SLA and escalated to ${levelTitle}.`,
+          link: `/complaints/${c.id}`,
+          type: 'critical'
+        });
 
         escalatedCount++;
       }

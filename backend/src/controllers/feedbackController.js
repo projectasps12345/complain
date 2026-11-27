@@ -1,4 +1,5 @@
 const db = require('../models/db');
+const notificationService = require('../services/notificationService');
 
 class FeedbackController {
   /**
@@ -37,6 +38,22 @@ class FeedbackController {
         INSERT INTO complaint_timeline (complaint_id, status, notes, updated_by_name, updated_by_user_id)
         VALUES (?, 'Feedback Received', ?, 'Citizen', ?)
       `).run(complaint_id, `Citizen gave a ${rating}★ rating: "${comment || 'No comment'}"`, citizenId);
+
+      const numericRating = Math.min(5, Math.max(1, Number(rating)));
+      if (complaint.officer_id) {
+        notificationService.notifyUser(complaint.officer_id, {
+          title: `Citizen Feedback (${numericRating}★)`,
+          message: `Citizen rated #${complaint.tracking_id} ${numericRating}/5 stars${comment ? `: "${comment}"` : '.'}`,
+          link: `/complaints/${complaint.id}`,
+          type: numericRating >= 4 ? 'success' : 'warning'
+        });
+      }
+      notificationService.notifyAdmins({
+        title: numericRating <= 2 ? `⚠️ Low Citizen Rating (${numericRating}★)` : `Citizen Feedback Received (${numericRating}★)`,
+        message: `Complaint #${complaint.tracking_id} (${complaint.category}) received a ${numericRating}/5 rating.`,
+        link: `/complaints/${complaint.id}`,
+        type: numericRating <= 2 ? 'warning' : 'info'
+      });
 
       const createdFb = db.prepare('SELECT * FROM feedback WHERE id = ?').get(info.lastInsertRowid);
       res.status(201).json({

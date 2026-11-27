@@ -3,6 +3,7 @@ const path = require('path');
 const db = require('../models/db');
 const cloudinaryService = require('../services/cloudinaryService');
 const mlClient = require('../services/mlClient');
+const notificationService = require('../services/notificationService');
 
 class OfficerController {
   /**
@@ -193,17 +194,21 @@ class OfficerController {
           VALUES (?, ?, ?, ?, ?)
         `).run(complaint.id, 'Resolved', notes || 'Work completed and verified on ground.', officerName, officerId);
 
-        // Notify citizen to provide feedback & rating
+        // Notify citizen to provide feedback & rating + Admins on resolution
         if (complaint.citizen_id) {
-          db.prepare(`
-            INSERT INTO notifications (user_id, title, message, link)
-            VALUES (?, 'Complaint Resolved! 🎉', ?, ?)
-          `).run(
-            complaint.citizen_id,
-            `Your complaint #${complaint.tracking_id} (${complaint.category}) has been resolved. Please rate our service!`,
-            `/complaints/${complaint.id}`
-          );
+          notificationService.notifyUser(complaint.citizen_id, {
+            title: 'Complaint Resolved! 🎉',
+            message: `Your complaint #${complaint.tracking_id} (${complaint.category}) has been resolved. Please rate our service!`,
+            link: `/complaints/${complaint.id}`,
+            type: 'success'
+          });
         }
+        notificationService.notifyAdmins({
+          title: 'Case Resolved by Officer ✅',
+          message: `Officer ${officerName} resolved #${complaint.tracking_id} (${complaint.category}).`,
+          link: `/complaints/${complaint.id}`,
+          type: 'success'
+        });
       } else if (status === 'In Progress') {
         db.prepare(`
           UPDATE complaints
@@ -219,14 +224,12 @@ class OfficerController {
         `).run(complaint.id, 'In Progress', notes || 'Field officer dispatched and investigation/repair in progress.', officerName, officerId);
 
         if (complaint.citizen_id) {
-          db.prepare(`
-            INSERT INTO notifications (user_id, title, message, link)
-            VALUES (?, 'Work in Progress', ?, ?)
-          `).run(
-            complaint.citizen_id,
-            `Officer ${officerName} is actively working on your complaint #${complaint.tracking_id}.`,
-            `/complaints/${complaint.id}`
-          );
+          notificationService.notifyUser(complaint.citizen_id, {
+            title: 'Work in Progress 🔧',
+            message: `Officer ${officerName} is actively working on your complaint #${complaint.tracking_id}.`,
+            link: `/complaints/${complaint.id}`,
+            type: 'info'
+          });
         }
       } else {
         db.prepare(`
@@ -241,6 +244,15 @@ class OfficerController {
           INSERT INTO complaint_timeline (complaint_id, status, notes, updated_by_name, updated_by_user_id)
           VALUES (?, ?, ?, ?, ?)
         `).run(complaint.id, status, notes || `Status updated to ${status}`, officerName, officerId);
+
+        if (complaint.citizen_id) {
+          notificationService.notifyUser(complaint.citizen_id, {
+            title: `Status Updated: ${status}`,
+            message: `Complaint #${complaint.tracking_id} moved to "${status}" by ${officerName}.`,
+            link: `/complaints/${complaint.id}`,
+            type: 'info'
+          });
+        }
       }
 
       const updated = db.prepare('SELECT * FROM complaints WHERE id = ?').get(complaint.id);
@@ -311,15 +323,19 @@ class OfficerController {
         );
 
         if (complaint.citizen_id) {
-          db.prepare(`
-            INSERT INTO notifications (user_id, title, message, link)
-            VALUES (?, 'Emergency Hazard Confirmed 🚨', ?, ?)
-          `).run(
-            complaint.citizen_id,
-            `Field Officer ${officerName} verified your emergency complaint #${complaint.tracking_id}. Response crew deployed under 24-hour SLA.`,
-            `/complaints/${complaint.id}`
-          );
+          notificationService.notifyUser(complaint.citizen_id, {
+            title: 'Emergency Hazard Confirmed 🚨',
+            message: `Field Officer ${officerName} verified your emergency complaint #${complaint.tracking_id}. Response crew deployed under 24-hour SLA.`,
+            link: `/complaints/${complaint.id}`,
+            type: 'critical'
+          });
         }
+        notificationService.notifyAdmins({
+          title: '🚨 Emergency Verified by Field Officer',
+          message: `Officer ${officerName} confirmed #${complaint.tracking_id} as a live emergency (24h rapid SLA).`,
+          link: `/complaints/${complaint.id}`,
+          type: 'critical'
+        });
 
         const updated = db.prepare('SELECT * FROM complaints WHERE id = ?').get(complaint.id);
         const timeline = db.prepare('SELECT * FROM complaint_timeline WHERE complaint_id = ?').all(complaint.id);
@@ -361,15 +377,19 @@ class OfficerController {
         );
 
         if (complaint.citizen_id) {
-          db.prepare(`
-            INSERT INTO notifications (user_id, title, message, link)
-            VALUES (?, 'Priority Recalibrated to Normal ℹ️', ?, ?)
-          `).run(
-            complaint.citizen_id,
-            `Officer ${officerName} evaluated #${complaint.tracking_id} and adjusted priority to ${targetPriority} (${slaHours}h SLA). Reason: ${trimmedReason}`,
-            `/complaints/${complaint.id}`
-          );
+          notificationService.notifyUser(complaint.citizen_id, {
+            title: 'Priority Recalibrated to Normal ℹ️',
+            message: `Officer ${officerName} evaluated #${complaint.tracking_id} and adjusted priority to ${targetPriority} (${slaHours}h SLA). Reason: ${trimmedReason}`,
+            link: `/complaints/${complaint.id}`,
+            type: 'info'
+          });
         }
+        notificationService.notifyAdmins({
+          title: `Priority Recalibrated (${targetPriority})`,
+          message: `Officer ${officerName} recalibrated #${complaint.tracking_id} from CRITICAL to ${targetPriority}.`,
+          link: `/complaints/${complaint.id}`,
+          type: 'info'
+        });
 
         const updated = db.prepare('SELECT * FROM complaints WHERE id = ?').get(complaint.id);
         const timeline = db.prepare('SELECT * FROM complaint_timeline WHERE complaint_id = ?').all(complaint.id);
@@ -469,15 +489,28 @@ class OfficerController {
       );
 
       if (complaint.citizen_id) {
-        db.prepare(`
-          INSERT INTO notifications (user_id, title, message, link)
-          VALUES (?, 'Department Transfer Update 🔁', ?, ?)
-        `).run(
-          complaint.citizen_id,
-          `Your complaint #${complaint.tracking_id} was transferred from ${sourceDeptName} to ${targetDept.name} for specialized field action.`,
-          `/complaints/${complaint.id}`
-        );
+        notificationService.notifyUser(complaint.citizen_id, {
+          title: 'Department Transfer Update 🔁',
+          message: `Your complaint #${complaint.tracking_id} was transferred from ${sourceDeptName} to ${targetDept.name} for specialized field action.`,
+          link: `/complaints/${complaint.id}`,
+          type: 'info'
+        });
       }
+
+      notificationService.notifyDepartmentOfficers(targetDept.id, {
+        title: '🔁 Incoming Transferred Task',
+        message: `#${complaint.tracking_id} transferred from ${sourceDeptName} by ${officerName}. Note: ${transferReason}`,
+        link: `/officer-dashboard`,
+        type: 'warning',
+        excludeUserId: officerId
+      });
+
+      notificationService.notifyAdmins({
+        title: 'Cross-Department Transfer 🔁',
+        message: `Officer ${officerName} transferred #${complaint.tracking_id} from ${sourceDeptName} to ${targetDept.name}.`,
+        link: `/complaints/${complaint.id}`,
+        type: 'info'
+      });
 
       try {
         const ComplaintMongo = require('../models/mongo/Complaint');

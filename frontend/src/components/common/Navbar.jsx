@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
+import NotificationBell from './NotificationBell';
 import { 
   ShieldAlert, 
   MapPin, 
@@ -179,73 +180,8 @@ export default function Navbar({ currentRoute, setCurrentRoute }) {
             <span className="desktop-only" style={{ fontSize: '0.8rem' }}>{isDark ? 'Light' : 'Dark'}</span>
           </motion.button>
 
-          {/* Notifications Bell */}
-          <div style={{ position: 'relative' }}>
-            <motion.button
-              onClick={() => setShowNotifications(!showNotifications)}
-              whileTap={{ scale: 0.92 }}
-              className="btn btn-sm btn-secondary"
-              style={{ padding: '7px 9px', position: 'relative' }}
-              title="Civic Notifications"
-            >
-              <Bell size={15} />
-              <span style={{
-                position: 'absolute',
-                top: '-2px',
-                right: '-2px',
-                width: '8px',
-                height: '8px',
-                background: 'var(--status-critical)',
-                borderRadius: '50%',
-                border: '2px solid var(--bg-main)'
-              }} />
-            </motion.button>
-
-            {/* Notification Drawer with Apple Spring */}
-            <AnimatePresence>
-              {showNotifications && (
-                <motion.div 
-                  className="apple-surface"
-                  initial={{ opacity: 0, scale: 0.94, y: -8 }}
-                  animate={{ opacity: 1, scale: 1, y: 0 }}
-                  exit={{ opacity: 0, scale: 0.95, y: -6 }}
-                  transition={dropdownSpring}
-                  style={{
-                    position: 'absolute',
-                    right: 0,
-                    top: '40px',
-                    width: 'min(300px, 85vw)',
-                    zIndex: 1100,
-                    padding: '14px',
-                    borderRadius: 'var(--radius-lg, 14px)',
-                    boxShadow: 'var(--shadow-xl)',
-                    border: '1px solid var(--border-subtle-hover)'
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '6px' }}>
-                    <strong style={{ fontSize: '0.85rem' }}>Civic Updates & SLA Alerts</strong>
-                    <span style={{ fontSize: '0.75rem', color: 'var(--accent-cyan)' }}>Live System</span>
-                  </div>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '0.8rem' }}>
-                    <div style={{ display: 'flex', gap: '8px', alignItems: 'flex-start' }}>
-                      <AlertTriangle size={15} color="var(--status-high)" style={{ flexShrink: 0, marginTop: '2px' }} />
-                      <div>
-                        <div style={{ fontWeight: 600 }}>Emergency PWD Dispatch</div>
-                        <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Station Road pothole repair initiated under 24h SLA.</div>
-                      </div>
-                    </div>
-                    <div style={{ display: 'flex', gap: '8px', alignItems: 'flex-start' }}>
-                      <CheckCircle2 size={15} color="var(--status-low)" style={{ flexShrink: 0, marginTop: '2px' }} />
-                      <div>
-                        <div style={{ fontWeight: 600 }}>Waste Bin Cleared</div>
-                        <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Ward 8 commercial hub resolved by SWM team.</div>
-                      </div>
-                    </div>
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </div>
+          {/* Live Role-Aware Notifications Bell */}
+          <NotificationBell setCurrentRoute={setCurrentRoute} compact={true} />
 
           {/* User Profile Menu */}
           {user ? (

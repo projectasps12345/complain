@@ -811,13 +811,14 @@ class RelationalStorage {
     // 6. INSERT notifications
     if (qLower.startsWith('insert into notifications')) {
       const id = this.data._counters.notifications++;
-      const [uid, title, message, link] = params;
+      const [uid, title, message, link, type] = params;
       const notif = {
         id,
         user_id: Number(uid),
         title,
         message,
         link: link || null,
+        type: type || 'info',
         is_read: 0,
         created_at: now
       };
@@ -1386,6 +1387,116 @@ class RelationalStorage {
     this.load();
     const list = this.data.evidence_audit_logs || [];
     return list.filter(a => Number(a.complaint_id) === Number(complaintId));
+  }
+
+  // -------------------------------------------------------------------------
+  // Notification Helpers (Citizen, Officer, Admin)
+  // -------------------------------------------------------------------------
+  insertNotification({ user_id, title, message, link = null, type = 'info' }) {
+    this.load();
+    if (!this.data.notifications) this.data.notifications = [];
+    const id = this.data._counters.notifications++;
+    const notif = {
+      id,
+      user_id: Number(user_id),
+      title: String(title || 'Notification'),
+      message: String(message || ''),
+      link: link || null,
+      type: type || 'info',
+      is_read: 0,
+      created_at: new Date().toISOString()
+    };
+    this.data.notifications.push(notif);
+    this.save();
+    try {
+      this.pushToMongo('Notification', { id }, { ...notif, is_read: false });
+    } catch (_) {}
+    return notif;
+  }
+
+  getNotificationsByUser(userId, { unreadOnly = false, limit = 50 } = {}) {
+    this.load();
+    const uid = Number(userId);
+    let list = (this.data.notifications || []).filter(n => Number(n.user_id) === uid);
+    const unreadCount = list.filter(n => !n.is_read || n.is_read === 0).length;
+    if (unreadOnly) {
+      list = list.filter(n => !n.is_read || n.is_read === 0);
+    }
+    list.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+    return {
+      notifications: list.slice(0, limit),
+      unreadCount
+    };
+  }
+
+  markNotificationRead(id, userId) {
+    this.load();
+    const nid = Number(id);
+    const uid = Number(userId);
+    const target = (this.data.notifications || []).find(n => Number(n.id) === nid && Number(n.user_id) === uid);
+    if (!target) return null;
+    target.is_read = 1;
+    this.save();
+    try {
+      if (this.mongoModels?.Notification) {
+        this.mongoModels.Notification.updateOne({ id: nid, user_id: uid }, { $set: { is_read: true } }).catch(() => {});
+      }
+    } catch (_) {}
+    return target;
+  }
+
+  markAllNotificationsRead(userId) {
+    this.load();
+    const uid = Number(userId);
+    let updated = 0;
+    (this.data.notifications || []).forEach(n => {
+      if (Number(n.user_id) === uid && !n.is_read) {
+        n.is_read = 1;
+        updated++;
+      }
+    });
+    if (updated > 0) this.save();
+    try {
+      if (this.mongoModels?.Notification) {
+        this.mongoModels.Notification.updateMany({ user_id: uid }, { $set: { is_read: true } }).catch(() => {});
+      }
+    } catch (_) {}
+    return updated;
+  }
+
+  deleteNotification(id, userId) {
+    this.load();
+    const nid = Number(id);
+    const uid = Number(userId);
+    const before = (this.data.notifications || []).length;
+    this.data.notifications = (this.data.notifications || []).filter(
+      n => !(Number(n.id) === nid && Number(n.user_id) === uid)
+    );
+    const deleted = this.data.notifications.length < before;
+    if (deleted) this.save();
+    try {
+      if (this.mongoModels?.Notification) {
+        this.mongoModels.Notification.deleteOne({ id: nid, user_id: uid }).catch(() => {});
+      }
+    } catch (_) {}
+    return deleted;
+  }
+
+  clearReadNotifications(userId) {
+    this.load();
+    const uid = Number(userId);
+    const before = (this.data.notifications || []).length;
+    this.data.notifications = (this.data.notifications || []).filter(
+      n => !(Number(n.user_id) === uid && Boolean(n.is_read))
+    );
+    const deletedCount = before - this.data.notifications.length;
+    if (deletedCount > 0) this.save();
+    try {
+      if (this.mongoModels?.Notification) {
+        this.mongoModels.Notification.deleteMany({ user_id: uid, is_read: true }).catch(() => {});
+      }
+    } catch (_) {}
+    return deletedCount;
   }
 }
 

@@ -5,6 +5,7 @@ const assignmentService = require('../services/assignmentService');
 const imageVerificationService = require('../services/imageVerificationService');
 const cloudinaryService = require('../services/cloudinaryService');
 const locationResolutionService = require('../services/locationResolutionService');
+const notificationService = require('../services/notificationService');
 const upload = require('../middleware/uploadMiddleware');
 
 class ComplaintController {
@@ -505,15 +506,37 @@ class ComplaintController {
         `).run(newComplaintId);
       }
 
-      // 6. Create citizen notification
-      db.prepare(`
-        INSERT INTO notifications (user_id, title, message, link)
-        VALUES (?, 'Complaint Registered', ?, ?)
-      `).run(
-        citizenId,
-        `Your complaint #${trackingId} (${finalCategory} - ${predictedPriority} Priority) has been received.`,
-        `/complaints/${newComplaintId}`
-      );
+      // 6. Role-aware notifications: Citizen + Assigned Officer/Department + Admins
+      notificationService.notifyUser(citizenId, {
+        title: 'Complaint Registered',
+        message: `Your complaint #${trackingId} (${finalCategory} - ${finalPriority} Priority) has been received.`,
+        link: `/complaints/${newComplaintId}`,
+        type: 'success'
+      });
+
+      const isUrgent = finalPriority === 'CRITICAL' || finalPriority === 'HIGH';
+      if (officerId) {
+        notificationService.notifyUser(officerId, {
+          title: finalPriority === 'CRITICAL' ? '🚨 Emergency Case Assigned' : 'New Task Auto-Assigned',
+          message: `${finalPriority} complaint #${trackingId} (${finalCategory}) at ${district || locality || 'West Bengal'} routed to you.`,
+          link: `/officer-dashboard`,
+          type: isUrgent ? 'critical' : 'info'
+        });
+      } else if (departmentId) {
+        notificationService.notifyDepartmentOfficers(departmentId, {
+          title: 'New Departmental Case',
+          message: `New ${finalPriority} complaint #${trackingId} (${finalCategory}) awaits officer claim.`,
+          link: `/officer-dashboard`,
+          type: isUrgent ? 'warning' : 'info'
+        });
+      }
+
+      notificationService.notifyAdmins({
+        title: finalPriority === 'CRITICAL' ? '🚨 Critical Complaint Filed' : 'New Civic Complaint Filed',
+        message: `#${trackingId} (${finalCategory} • ${finalPriority}) filed at ${district || 'West Bengal'}.`,
+        link: `/complaints/${newComplaintId}`,
+        type: finalPriority === 'CRITICAL' ? 'critical' : 'info'
+      });
 
       const createdComplaint = db.prepare('SELECT * FROM complaints WHERE id = ?').get(newComplaintId);
 
@@ -804,17 +827,36 @@ class ComplaintController {
         citizenId
       );
 
-      // Notify assigned officer
+      // Notify Citizen, Assigned Officer / Department, and Admins
+      notificationService.notifyUser(citizenId, {
+        title: 'Complaint Reopened',
+        message: `Your complaint #${complaint.tracking_id} was reopened and escalated to HIGH priority.`,
+        link: `/complaints/${complaint.id}`,
+        type: 'warning'
+      });
+
       if (complaint.officer_id) {
-        db.prepare(`
-          INSERT INTO notifications (user_id, title, message, link)
-          VALUES (?, '⚠️ Complaint Reopened by Citizen', ?, ?)
-        `).run(
-          complaint.officer_id,
-          `Citizen reported issue persists on #${complaint.tracking_id} ("${reopenReason}"). Immediate inspection required.`,
-          `/complaints/${complaint.id}`
-        );
+        notificationService.notifyUser(complaint.officer_id, {
+          title: '⚠️ Complaint Reopened by Citizen',
+          message: `Citizen reported issue persists on #${complaint.tracking_id} ("${reopenReason}"). Immediate inspection required.`,
+          link: `/complaints/${complaint.id}`,
+          type: 'critical'
+        });
+      } else if (complaint.department_id) {
+        notificationService.notifyDepartmentOfficers(complaint.department_id, {
+          title: '⚠️ Reopened Departmental Case',
+          message: `#${complaint.tracking_id} reopened by citizen ("${reopenReason}").`,
+          link: `/officer-dashboard`,
+          type: 'warning'
+        });
       }
+
+      notificationService.notifyAdmins({
+        title: '⚠️ Resolved Complaint Reopened',
+        message: `Citizen reopened #${complaint.tracking_id} (${complaint.category}). Priority escalated to HIGH.`,
+        link: `/complaints/${complaint.id}`,
+        type: 'warning'
+      });
 
       const updated = db.prepare('SELECT * FROM complaints WHERE id = ?').get(id);
       res.json({

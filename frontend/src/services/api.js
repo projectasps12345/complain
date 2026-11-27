@@ -46,9 +46,18 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
-// Handle 401 unauthenticated globally
+// Handle 401 unauthenticated globally & sync notifications after mutations
 api.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    try {
+      const method = (response.config?.method || '').toLowerCase();
+      const url = response.config?.url || '';
+      if (['post', 'patch', 'put', 'delete'].includes(method) && !url.includes('/notifications')) {
+        window.dispatchEvent(new Event('civicpulse:notifications-refresh'));
+      }
+    } catch (_) {}
+    return response;
+  },
   (error) => {
     if (error.response && error.response.status === 401) {
       localStorage.removeItem('civic_token');

@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { ToastProvider } from './components/ui/Toast';
+import { NotificationProvider } from './context/NotificationContext';
 import Navbar from './components/common/Navbar';
 import Footer from './components/common/Footer';
 
@@ -241,7 +242,9 @@ export default function App() {
     <ThemeProvider>
       <AuthProvider>
         <ToastProvider>
-          <AppContent />
+          <NotificationProvider>
+            <AppContent />
+          </NotificationProvider>
         </ToastProvider>
       </AuthProvider>
     </ThemeProvider>
