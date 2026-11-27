@@ -1,6 +1,8 @@
+const fs = require('fs');
+const path = require('path');
 const axios = require('axios');
 
-const ML_SERVICE_URL = process.env.ML_SERVICE_URL || 'https://civicpulse-ml-service.onrender.com';
+const ML_SERVICE_URL = process.env.ML_SERVICE_URL || 'http://127.0.0.1:8000';
 
 // Comprehensive 30-Department Category Keywords with Subcategories & Taxonomies
 const CATEGORY_TAXONOMY = {
@@ -142,7 +144,7 @@ const CATEGORY_TAXONOMY = {
     causes: ['Retailer taking advantage of festive demand surge', 'Uninspected mechanical weights in local haat/bazaar', 'Counterfeit stock distributed without verification'],
     actions: ['Conduct surprise raid with Legal Metrology Inspector', 'Seize uncalibrated weights and stamp certified equipment', 'File notice under Consumer Protection Act']
   },
-  'Education - Schools': {
+  'Education – Schools': {
     keywords: ['school', 'midday meal', 'teacher', 'classroom', 'toilet in school', 'school uniform', 'books'],
     subcategories: ['Mid-Day Meal Quality & Hygiene Issue', 'Unsafe School Infrastructure (Roof/Balcony)', 'Lack of Separate Functional Girls Toilet', 'Teacher Absenteeism / Vacancy', 'Delayed Free Textbook / Uniform Distribution'],
     causes: ['Inadequate kitchen storage for mid-day meal provisions', 'Delayed annual infrastructure grant release', 'Plumbing pipeline disruption in school restroom'],
@@ -617,14 +619,150 @@ function localPredictAll(data) {
 }
 
 class MLClient {
+  mergeWithAI(baseResult, aiResult, isFromMLService = true) {
+    if (!aiResult) return baseResult;
+
+    const mlCat = baseResult.summary?.primaryDepartment || baseResult.category_prediction?.category || 'CLASSIFICATION_UNCERTAIN';
+    const mlConf = Number(baseResult.summary?.departmentConfidence ?? baseResult.category_prediction?.confidence ?? 0);
+    const mlPrio = String(baseResult.priority_prediction?.priority || baseResult.summary?.priority || 'MEDIUM').toUpperCase();
+    const mlPrioConf = Number(baseResult.priority_prediction?.confidence ?? baseResult.summary?.priority_confidence ?? 0);
+    const mlIsEmergency = Boolean(baseResult.summary?.is_emergency || baseResult.emergency_analysis?.is_emergency);
+
+    const mlUncertainOrFallback = !isFromMLService || mlCat === 'CLASSIFICATION_UNCERTAIN' || mlConf < 0.84;
+    const departmentsDiffer = mlCat !== aiResult.department;
+
+    // Use AI department if ML was uncertain/fallback/lower-confidence, or if ML & AI disagree with high AI confidence
+    const useAIDept = mlUncertainOrFallback || (departmentsDiffer && mlConf < 0.90 && aiResult.department_confidence >= 0.85);
+    const finalCat = useAIDept ? aiResult.department : mlCat;
+    const finalSubcat = useAIDept
+      ? (aiResult.subcategory || baseResult.summary?.subcategory || 'General Issue')
+      : (baseResult.summary?.subcategory || aiResult.subcategory || 'General Issue');
+    const finalDeptConf = useAIDept
+      ? aiResult.department_confidence
+      : Number(Math.max(mlConf, aiResult.department_confidence).toFixed(2));
+    const finalSecondary = (aiResult.secondary_departments && aiResult.secondary_departments.length > 0)
+      ? aiResult.secondary_departments
+      : (baseResult.summary?.secondaryDepartments || []);
+
+    // Priority fusion: uphold explicit active safety emergency floor, otherwise let AI refine untrained/ambiguous priorities
+    let finalPrio = aiResult.priority || mlPrio;
+    if (mlIsEmergency && mlPrio === 'CRITICAL') {
+      finalPrio = 'CRITICAL';
+    } else if (!useAIDept && mlPrioConf >= 0.96 && mlPrio === aiResult.priority) {
+      finalPrio = mlPrio;
+    } else if (mlUncertainOrFallback || mlPrioConf < 0.93 || aiResult.priority_confidence >= 0.85) {
+      finalPrio = aiResult.priority;
+    } else {
+      finalPrio = mlPrio;
+    }
+
+    const finalEmergency = Boolean(mlIsEmergency || aiResult.is_emergency || finalPrio === 'CRITICAL');
+    if (finalEmergency && finalPrio !== 'CRITICAL') {
+      finalPrio = 'CRITICAL';
+    }
+    const finalSlaHours = SLA_HOURS_MAP[finalPrio] || (finalEmergency ? 24 : 72);
+    const mergedRiskFactors = Array.from(new Set([
+      ...(aiResult.risk_factors || []),
+      ...(baseResult.priority_prediction?.risk_factors || [])
+    ])).slice(0, 5);
+
+    const combinedJustification = `${aiResult.department_justification} Priority Justification (${finalPrio}): ${aiResult.priority_justification}`;
+    const modeLabel = mlUncertainOrFallback
+      ? 'ai_resolved_untrained'
+      : (mlCat === finalCat && mlPrio === finalPrio ? 'ai_ml_verified' : 'ai_refined');
+
+    const altList = [...(baseResult.summary?.alternative_categories || [])];
+    if (useAIDept && mlCat && mlCat !== 'CLASSIFICATION_UNCERTAIN' && mlCat !== finalCat) {
+      altList.unshift({ category: mlCat, confidence: mlConf });
+    }
+
+    return {
+      ...baseResult,
+      category_prediction: {
+        ...(baseResult.category_prediction || {}),
+        category: finalCat,
+        predicted_category: finalCat,
+        department: finalCat,
+        subcategory: finalSubcat,
+        predicted_subcategory: finalSubcat,
+        confidence: finalDeptConf,
+        needs_human_review: false,
+        reason: combinedJustification,
+        ai_engine: aiResult.engine
+      },
+      priority_prediction: {
+        ...(baseResult.priority_prediction || {}),
+        priority: finalPrio,
+        confidence: aiResult.priority_confidence || mlPrioConf || 0.90,
+        sla_hours: finalSlaHours,
+        risk_factors: mergedRiskFactors,
+        justification: aiResult.priority_justification,
+        ml_priority: mlPrio
+      },
+      root_cause_analysis: {
+        category: finalCat,
+        subcategory: finalSubcat,
+        possible_causes: (aiResult.possible_causes && aiResult.possible_causes.length > 0)
+          ? aiResult.possible_causes
+          : (baseResult.root_cause_analysis?.possible_causes || []),
+        recommended_actions: (aiResult.recommended_actions && aiResult.recommended_actions.length > 0)
+          ? aiResult.recommended_actions
+          : (baseResult.root_cause_analysis?.recommended_actions || [])
+      },
+      emergency_analysis: {
+        ...(baseResult.emergency_analysis || {}),
+        is_emergency: finalEmergency,
+        guidance: finalEmergency
+          ? (baseResult.emergency_analysis?.guidance || 'Critical hazard flagged for immediate 24-hour dispatch.')
+          : null
+      },
+      summary: {
+        ...(baseResult.summary || {}),
+        primaryDepartment: finalCat,
+        category: finalCat,
+        department: finalCat,
+        subcategory: finalSubcat,
+        secondaryDepartments: finalSecondary,
+        secondary_departments: finalSecondary,
+        departmentConfidence: finalDeptConf,
+        confidence: finalDeptConf,
+        priority: finalPrio,
+        priority_confidence: aiResult.priority_confidence || mlPrioConf || 0.90,
+        requiresHumanReview: false,
+        requires_human_review: false,
+        incidentType: aiResult.incident_type || baseResult.summary?.incidentType || 'Civic Incident',
+        reason: combinedJustification,
+        priority_justification: aiResult.priority_justification,
+        department_justification: aiResult.department_justification,
+        ai_justification: {
+          used: true,
+          engine: aiResult.engine,
+          mode: modeLabel,
+          department_justification: aiResult.department_justification,
+          priority_justification: aiResult.priority_justification,
+          ml_preliminary_department: mlCat,
+          ml_preliminary_priority: mlPrio
+        },
+        sla_hours: finalSlaHours,
+        is_emergency: finalEmergency,
+        alternative_categories: altList.slice(0, 3),
+        modelVersion: isFromMLService ? `civicpulse-hybrid-ml+ai (${aiResult.engine})` : `civicpulse-ai (${aiResult.engine})`
+      }
+    };
+  }
+
   async predictAll(data) {
+    let baseResult = null;
+    let isFromMLService = false;
+
     try {
-      const response = await axios.post(`${ML_SERVICE_URL}/predict/all`, data, { timeout: 3500 });
+      const response = await axios.post(`${ML_SERVICE_URL}/predict/all`, data, { timeout: 6000 });
       // Enrich response with impact score, root causes, and emergency analysis
       const localEnrichment = localPredictAll(data);
-      const resolvedCat = response.data.summary?.primaryDepartment || response.data.summary?.category || response.data.category_prediction?.predicted_category || 'Public Grievance / General Administration';
+      const resolvedCatRaw = response.data.summary?.primaryDepartment || response.data.summary?.category || response.data.category_prediction?.predicted_category || 'Public Grievance / General Administration';
+      const resolvedCat = resolvedCatRaw === 'Education - Schools' ? 'Education – Schools' : resolvedCatRaw;
       const isUncertain = resolvedCat === 'CLASSIFICATION_UNCERTAIN';
-      const catTax = !isUncertain ? (CATEGORY_TAXONOMY[resolvedCat] || {}) : null;
+      const catTax = !isUncertain ? (CATEGORY_TAXONOMY[resolvedCat] || null) : null;
       const rootCause = {
         category: isUncertain ? 'General Review' : resolvedCat,
         subcategory: response.data.summary?.subcategory || response.data.category_prediction?.predicted_subcategory || 'Pending Classification',
@@ -636,33 +774,86 @@ class MLClient {
           : (catTax?.actions || localEnrichment.root_cause_analysis.recommended_actions)
       };
 
-      return {
+      baseResult = {
         ...response.data,
         impact_assessment: localEnrichment.impact_assessment,
         root_cause_analysis: rootCause,
-        emergency_analysis: localEnrichment.emergency_analysis,
+        emergency_analysis: {
+          ...localEnrichment.emergency_analysis,
+          is_emergency: Boolean(response.data.summary?.is_emergency || localEnrichment.emergency_analysis?.is_emergency),
+          guidance: response.data.summary?.emergency_guidance?.advisory || localEnrichment.emergency_analysis?.guidance
+        },
         summary: {
           ...response.data.summary,
-          primaryDepartment: response.data.summary.primaryDepartment || response.data.summary.department,
-          secondaryDepartments: response.data.summary.secondaryDepartments || [],
-          requiresHumanReview: response.data.summary.requiresHumanReview !== undefined ? response.data.summary.requiresHumanReview : localEnrichment.summary.requiresHumanReview,
-          incidentType: response.data.summary.incidentType || localEnrichment.summary.incidentType,
-          causeKnown: response.data.summary.causeKnown !== undefined ? response.data.summary.causeKnown : localEnrichment.summary.causeKnown,
-          reason: response.data.summary.reason || localEnrichment.summary.reason,
+          primaryDepartment: resolvedCat,
+          category: resolvedCat,
+          department: resolvedCat,
+          secondaryDepartments: response.data.summary?.secondaryDepartments || [],
+          requiresHumanReview: response.data.summary?.requiresHumanReview !== undefined ? response.data.summary.requiresHumanReview : localEnrichment.summary.requiresHumanReview,
+          incidentType: response.data.summary?.incidentType || localEnrichment.summary.incidentType,
+          causeKnown: response.data.summary?.causeKnown !== undefined ? response.data.summary.causeKnown : localEnrichment.summary.causeKnown,
+          reason: response.data.summary?.reason || localEnrichment.summary.reason,
           impact_score: localEnrichment.impact_assessment.score,
           impact_label: localEnrichment.impact_assessment.label,
-          modelVersion: 'civicpulse-text-v2'
+          modelVersion: response.data.summary?.modelVersion || 'civicpulse-ml-v2.0-30dept'
         }
       };
+      isFromMLService = true;
     } catch (err) {
       // Fallback seamlessly to enhanced built-in local engine
-      return localPredictAll(data);
+      console.warn('[MLClient] /predict/all fallback triggered:', err.message);
+      baseResult = localPredictAll(data);
     }
+
+    // Stage 2: Hybrid Generative AI Classification, Priority Reasoning & Justification
+    // Activates automatically for untrained/uncertain/low-confidence cases, offline ML fallback, or forced AI verification
+    const deptCat = baseResult.summary?.primaryDepartment || 'CLASSIFICATION_UNCERTAIN';
+    const deptConf = Number(baseResult.summary?.departmentConfidence ?? 0);
+    const prioConf = Number(baseResult.summary?.priority_confidence ?? baseResult.priority_prediction?.confidence ?? 0);
+    const shouldInvokeAI = (
+      data.enable_ai_reasoning !== false &&
+      (data.text || '').trim().length >= 8 &&
+      (
+        !isFromMLService ||
+        deptCat === 'CLASSIFICATION_UNCERTAIN' ||
+        deptConf < 0.86 ||
+        prioConf < 0.90 ||
+        Boolean(baseResult.summary?.requiresHumanReview) ||
+        Boolean(data.force_ai_reasoning)
+      )
+    );
+
+    if (shouldInvokeAI) {
+      try {
+        const aiAssistantService = require('./aiAssistantService');
+        const aiResult = await aiAssistantService.classifyAndJustifyWithAI({
+          text: data.text,
+          title: data.title || '',
+          location_type: data.location_type || 'Residential',
+          severity: data.severity || 'Medium',
+          affected_count: Number(data.affected_count) || 50,
+          ward: data.ward || '',
+          is_emergency: Boolean(data.is_emergency),
+          mlCategory: deptCat,
+          mlSubcategory: baseResult.summary?.subcategory,
+          mlPriority: baseResult.priority_prediction?.priority,
+          mlConfidence: deptConf,
+          mlPrioConfidence: prioConf
+        });
+        if (aiResult) {
+          return this.mergeWithAI(baseResult, aiResult, isFromMLService);
+        }
+      } catch (aiErr) {
+        console.warn('[MLClient] AI justification layer skipped:', aiErr.message);
+      }
+    }
+
+    return baseResult;
   }
 
   async predictCategory(text) {
     try {
-      const response = await axios.post(`${ML_SERVICE_URL}/predict/category`, { text }, { timeout: 3500 });
+      const response = await axios.post(`${ML_SERVICE_URL}/predict/category`, { text }, { timeout: 4500 });
       return response.data;
     } catch (err) {
       return localPredictAll({ text }).category_prediction;
@@ -671,7 +862,7 @@ class MLClient {
 
   async predictPriority(data) {
     try {
-      const response = await axios.post(`${ML_SERVICE_URL}/predict/priority`, data, { timeout: 3500 });
+      const response = await axios.post(`${ML_SERVICE_URL}/predict/priority`, data, { timeout: 4500 });
       return response.data;
     } catch (err) {
       return localPredictAll(data).priority_prediction;
@@ -679,19 +870,71 @@ class MLClient {
   }
 
   async checkDuplicate(data) {
-    return localPredictAll(data).duplicate_detection;
+    try {
+      const response = await axios.post(`${ML_SERVICE_URL}/predict/duplicate`, {
+        text: data.text || '',
+        latitude: Number(data.latitude) || 22.9750,
+        longitude: Number(data.longitude) || 88.4340,
+        existing_complaints: data.existing_complaints || [],
+        threshold: data.threshold || 0.65
+      }, { timeout: 5000 });
+      return response.data;
+    } catch (err) {
+      return localPredictAll(data).duplicate_detection;
+    }
   }
 
   async predictResolutionTime(data) {
-    return localPredictAll(data).resolution_prediction;
+    try {
+      const response = await axios.post(`${ML_SERVICE_URL}/predict/resolution-time`, {
+        category: data.category || 'Roads & Public Works',
+        subcategory: data.subcategory || 'General Issue',
+        priority: data.priority || 'MEDIUM',
+        location_type: data.location_type || 'Residential',
+        ward: data.ward || 'Ward 1',
+        affected_count: Number(data.affected_count) || 50,
+        text: data.text || ''
+      }, { timeout: 4000 });
+      return response.data;
+    } catch (err) {
+      return localPredictAll(data).resolution_prediction;
+    }
   }
 
   async getTaxonomy() {
+    try {
+      const response = await axios.get(`${ML_SERVICE_URL}/taxonomy`, { timeout: 3500 });
+      if (response.data && response.data.categories && Object.keys(response.data.categories).length > 0) {
+        return response.data;
+      }
+    } catch (err) {
+      console.warn('[MLClient] /taxonomy fallback:', err.message);
+    }
     const categories = {};
     for (const [cat, details] of Object.entries(CATEGORY_TAXONOMY)) {
       categories[cat] = details.subcategories;
     }
     return { categories };
+  }
+
+  async getMetrics() {
+    try {
+      const response = await axios.get(`${ML_SERVICE_URL}/metrics`, { timeout: 3500 });
+      if (response.data && response.data.category_model) {
+        return response.data;
+      }
+    } catch (err) {
+      console.warn('[MLClient] /metrics remote lookup fallback:', err.message);
+    }
+    try {
+      const metricsPath = path.resolve(__dirname, '../../../ml-service/models/model_metrics.json');
+      if (fs.existsSync(metricsPath)) {
+        return JSON.parse(fs.readFileSync(metricsPath, 'utf-8'));
+      }
+    } catch (fsErr) {
+      console.warn('[MLClient] Could not read local model_metrics.json:', fsErr.message);
+    }
+    return { message: 'Metrics unavailable until ML service or trained metrics file is present.' };
   }
 
   calculateImpactScore(affectedCount, locationType, severity, isEmergency) {
@@ -815,13 +1058,18 @@ class MLClient {
   }
 
   async fuseMultimodalPriority(data) {
+    const rawVisSev = data.visual_severity;
+    const normalizedVisSev = rawVisSev && typeof rawVisSev === 'object'
+      ? (rawVisSev.level || 'MODERATE')
+      : (rawVisSev || null);
+    const visualLabel = data.visual_label || data.detected_incident || null;
     try {
       const response = await axios.post(`${ML_SERVICE_URL}/multimodal/evaluate`, {
         text_priority: data.text_priority || 'MEDIUM',
         text_category: data.text_category || '',
         text_subcategory: data.text_subcategory || '',
-        visual_severity: data.visual_severity || null,
-        visual_label: data.visual_label || null,
+        visual_severity: normalizedVisSev,
+        visual_label: visualLabel,
         location_type: data.location_type || 'Residential',
         affected_count: Number(data.affected_count) || 50,
         is_emergency: Boolean(data.is_emergency),
@@ -831,17 +1079,35 @@ class MLClient {
         fraud_risk_level: data.fraud_risk_level || null,
         fraud_indicators: data.fraud_indicators || [],
         clearance_tier: data.clearance_tier || null
-      }, { timeout: 3500 });
+      }, { timeout: 4000 });
       return response.data;
     } catch (err) {
-      const textPrio = data.text_priority || 'MEDIUM';
+      const textPrio = (data.text_priority || 'MEDIUM').toUpperCase();
+      const visSev = (normalizedVisSev || '').toUpperCase();
+      const ranks = { LOW: 1, MEDIUM: 2, HIGH: 3, CRITICAL: 4 };
+      const names = { 1: 'LOW', 2: 'MEDIUM', 3: 'HIGH', 4: 'CRITICAL' };
+      let score = ranks[textPrio] || 2;
+      const isMismatch = ['MISMATCH', 'POSSIBLE MISMATCH', 'MISMATCH_WARNING', 'DIVERGENT'].includes((data.evidence_consistency || '').toUpperCase()) ||
+        (data.visual_category && data.visual_category !== 'UNKNOWN' && data.visual_category !== 'INSUFFICIENT_VISUAL_EVIDENCE' &&
+         data.text_category && data.visual_category.toLowerCase() !== data.text_category.toLowerCase());
+      if (data.is_emergency) {
+        score = 4;
+      } else if (!isMismatch) {
+        if (visSev === 'CRITICAL') score = Math.max(score, 4);
+        else if (visSev === 'SEVERE' || visSev === 'HIGH') score = Math.max(score, 3);
+      }
+      const finalPriority = names[score] || textPrio;
       return {
         text_priority: textPrio,
-        visual_priority: data.visual_severity || textPrio,
-        final_priority: textPrio,
-        sla_hours: textPrio === 'CRITICAL' ? 24 : (textPrio === 'HIGH' ? 48 : 72),
-        risk_factors: ['Multimodal evaluation applied'],
-        decision_reason: 'Evaluated based on reported parameters and context.'
+        visual_priority: visSev || textPrio,
+        final_priority: finalPriority,
+        sla_hours: finalPriority === 'CRITICAL' ? 24 : (finalPriority === 'HIGH' ? 48 : (finalPriority === 'LOW' ? 120 : 72)),
+        mismatch_warning: Boolean(isMismatch),
+        requires_human_review: Boolean(isMismatch || finalPriority === 'CRITICAL'),
+        risk_factors: isMismatch ? ['Visual Evidence Mismatch — decoupled from priority'] : ['Multimodal evaluation applied'],
+        decision_reason: isMismatch
+          ? `Maintained priority as ${finalPriority}; visual evidence differs from text classification.`
+          : 'Evaluated based on reported parameters and visual severity.'
       };
     }
   }

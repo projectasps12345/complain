@@ -164,7 +164,7 @@ class DirectVisionService {
             {
               parts: [
                 {
-                  text: `${SYSTEM_PROMPT}\n\nContext:\nReported Title: "${title || ''}"\nReported Description: "${description || ''}"\nCitizen Category Hint: "${textCategory || ''}"`
+                  text: `${SYSTEM_PROMPT}\n\nInspect ONLY what is physically visible inside this image. Do NOT guess or invent issues not visible in the photograph.`
                 },
                 {
                   inline_data: {
@@ -205,7 +205,7 @@ class DirectVisionService {
         if (text) {
           const parsed = this.parseJsonSafely(text);
           if (parsed && (parsed.department || parsed.detected_incident)) {
-            return this.buildStandardResponse(parsed, model);
+            return this.buildStandardResponse(parsed, model, textCategory);
           }
         }
       } catch (err) {
@@ -246,7 +246,7 @@ class DirectVisionService {
     return raw;
   }
 
-  buildStandardResponse(parsed, modelName) {
+  buildStandardResponse(parsed, modelName, textCategory = '') {
     const dept = this.normalizeDepartment(parsed.department);
     const incident = parsed.detected_incident || 'Civic Problem Identified';
     const subcat = parsed.subcategory || 'General';
@@ -274,6 +274,15 @@ class DirectVisionService {
       : [`Visual evidence of ${incident} identified in the photograph.`];
 
     const modelDisplayName = modelName.includes('3.5') ? 'Gemini 3.5 Flash' : (modelName.includes('3.1') ? 'Gemini 3.1 Flash' : 'Gemini Flash');
+
+    const normalizedTextCat = textCategory ? this.normalizeDepartment(textCategory) : '';
+    const hasExplicitTextCat = Boolean(
+      normalizedTextCat &&
+      !['ai auto detect', 'auto-detect with ai', 'classification_uncertain', 'unclassified', 'general'].includes(normalizedTextCat.toLowerCase())
+    );
+    const isDigitalDept = ['Cyber Crime', 'Consumer Affairs', 'Land & Land Records', 'Higher Education', 'Labour & Employment', 'Public Grievance / General Administration'].includes(normalizedTextCat);
+    const categoriesDiffer = hasExplicitTextCat && !isDigitalDept && dept !== 'UNKNOWN' && dept.toLowerCase() !== normalizedTextCat.toLowerCase();
+    const consistencyStatus = categoriesDiffer ? 'MISMATCH' : 'MATCH';
 
     return {
       analysis_id: `ANL-DIRECT-${Date.now()}`,
@@ -317,6 +326,7 @@ class DirectVisionService {
         level: severity,
         explanation: `Severity assessed as ${severity} based on visible physical defect.`
       },
+      visual_severity_level: severity,
       image_quality: {
         level: 'GOOD',
         rating: 'GOOD',
@@ -332,25 +342,30 @@ class DirectVisionService {
       object_detections: focalObjects,
       // Legacy fields
       detected_incident: incident,
+      detected_label: incident,
       visible_object: incident,
       predicted_category: dept,
       predicted_subcategory: subcat,
       model_confidence: confidence,
       confidence: confidence,
-      match_confidence: confidence,
-      evidence_consistency: 'MATCH',
-      evidence_match: 'MATCH',
-      consistency_badge: 'CONFIRMED',
-      consistency_details: `Photographic evidence verified as consistent with ${dept}.`,
-      explanation: `Photographic evidence verified as consistent with ${dept}.`,
-      mismatch_warning: false,
+      match_confidence: categoriesDiffer ? 0.35 : confidence,
+      evidence_consistency: consistencyStatus,
+      evidence_match: consistencyStatus,
+      consistency_badge: categoriesDiffer ? 'MISMATCH WARNING' : 'CONFIRMED',
+      consistency_details: categoriesDiffer
+        ? `Visual inspection detected ${dept} (${incident}), which differs from reported department (${normalizedTextCat}). Routed for verification without overriding text classification.`
+        : `Photographic evidence verified as consistent with ${dept}.`,
+      explanation: categoriesDiffer
+        ? `Visual inspection detected ${dept}, whereas complaint text indicated ${normalizedTextCat}.`
+        : `Photographic evidence verified as consistent with ${dept}.`,
+      mismatch_warning: categoriesDiffer,
       evidence_description: sceneDesc,
-      recommended_human_review: false,
-      semantic_similarity: 0.95,
+      recommended_human_review: categoriesDiffer,
+      semantic_similarity: categoriesDiffer ? 0.32 : 0.95,
       spam_score: 0.02,
       fraud_risk_level: 'LOW',
       fraud_indicators: [],
-      clearance_tier: 'AUTO_CLEARED'
+      clearance_tier: categoriesDiffer ? 'FLAGGED_MISMATCH_REVIEW' : 'AUTO_CLEARED'
     };
   }
 }

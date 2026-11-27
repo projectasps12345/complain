@@ -81,7 +81,8 @@ class PriorityPredictor:
         inferred_severity = severity
         if severity == "Medium" or not severity:
             if not has_negation and (
-                any(k in text_lower for k in ["active shooter", "ongoing violence", "currently attacking", "bombing", "fire spreading", "accident on nh", "highway accident", "head-on collision", "overturned truck", "overturned vehicle"]) or
+                any(k in text_lower for k in ["active shooter", "ongoing violence", "currently attacking", "bombing", "fire spreading", "accident on nh", "highway accident", "head-on collision", "overturned truck", "overturned vehicle", "live electrical wire", "live wire", "snapped wire"]) or
+                ("sparking" in text_lower and any(w in text_lower for w in ["wire", "pole", "transformer"])) or
                 ("accident" in text_lower and any(h in text_lower for h in ["nh12", "nh34", "nh6", "nh2", "highway", "expressway"])) or
                 (risk_signals.get("immediate_danger") and not is_fatal_mention)
             ):
@@ -93,7 +94,7 @@ class PriorityPredictor:
                 inferred_severity = "High"
             elif any(k in text_lower for k in ["suspicious", "phishing", "asking for", "spam", "received"]) and risk_signals.get("cyber_fraud"):
                 inferred_severity = "Low"
-            elif risk_signals.get("accident_risk") or risk_signals.get("women_safety_risk") or risk_signals.get("major_health_risk"):
+            elif risk_signals.get("accident_risk") or risk_signals.get("women_safety_risk") or risk_signals.get("major_health_risk") or ("emergency ward" in text_lower):
                 inferred_severity = "High"
             elif (has_negation and not is_fatal_mention) or any(k in text_lower for k in ["one streetlight", "missed once", "minor", "quiet lane"]):
                 inferred_severity = "Low"

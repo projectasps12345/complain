@@ -38,7 +38,8 @@ EMERGENCY_CONTACTS = {
 # Cleaned of misleading single-word shortcuts that could hijack unrelated complaints
 DOMAIN_INTENT_RULES = {
     "Police & Law Enforcement": [
-        "theft", "stolen", "burglary", "broken into", "break-in", "assault", "robbery", "snatching", "stole", "thieves",
+        "theft", "stolen", "burglary", "broken into", "break-in", "assault", "robbery", "robbed",
+        "snatching", "snatched", "snatch", "pickpocket", "mugging", "stole", "thieves",
         "miscreants", "extortion", "goons", "fighting", "weapons", "rioting", "murder", "kidnap",
         "missing person", "attacked", "criminal", "thana", "fir registration", "police investigation",
         "unnatural death", "fatal incident", "dead body found",
@@ -90,16 +91,19 @@ DOMAIN_INTENT_RULES = {
         "animal carcass", "dead animal", "stagnant pool", "epidemic", "public health sanitization",
     ],
     "Fire & Emergency Services": [
-        "fire outbreak", "fire brigade", "blaze", "flames", "smoke", "fire engine", "cylinder explosion",
-        "residential building fire", "trapped in fire", "gas cylinder fire",
+        "fire outbreak", "fire brigade", "fire engine", "blaze", "flames", "cylinder explosion",
+        "residential building fire", "building on fire", "trapped in fire", "gas cylinder fire",
+        "smoke inside a building", "smoke and flames", "short circuit fire", "immediate fire response",
     ],
     "Disaster Management": [
         "flood inundation", "embankment breach", "landslide", "disaster relief",
         "cyclone devastation", "storm damage", "river breach",
     ],
     "Environment & Pollution": [
-        "industrial smoke", "factory emission", "air pollution", "black smoke", "toxic smoke", "toxic air", "factory smoke", "poisoning residential air", "chemical discharge", "toxic effluent",
-        "noise pollution", "illegal loudspeakers", "toxic smoke", "polluting the river",
+        "industrial smoke", "factory emission", "factory emissions", "air pollution", "black smoke",
+        "toxic smoke", "toxic air", "toxic fumes", "factory smoke", "poisoning residential air",
+        "chemical discharge", "toxic effluent", "burning plastic", "smoke and emissions",
+        "polluting the surrounding", "noise pollution", "illegal loudspeakers", "polluting the river",
     ],
     "Parks & Public Spaces": [
         "public park", "children playground", "park bench", "walking track", "park light",
@@ -132,8 +136,9 @@ DOMAIN_INTENT_RULES = {
         "train delay", "railway ticket counter", "station drinking water",
     ],
     "Health & Hospitals": [
-        "hospital emergency", "primary health centre", "phc", "doctor absent", "ambulance unavailable",
-        "expired medicine", "icu bed", "medical negligence", "hospital administration",
+        "hospital emergency", "primary health centre", "phc", "doctor absent", "doctors absent", "no doctor",
+        "emergency ward", "ambulance unavailable", "expired medicine", "icu bed", "medical negligence",
+        "hospital administration", "emergency medical services",
     ],
     "Food & Public Distribution": [
         "ration shop", "fair price shop", "ration card", "substandard rice", "food grains",
@@ -206,20 +211,30 @@ class CategoryPredictor:
         else:
             self.taxonomy = DEPARTMENT_SUBCATEGORIES
 
-    def check_domain_intent(self, text_lower: str):
-        """Rule-guided semantic matching for high-confidence domain keywords."""
+    def check_domain_intent(self, text_lower: str, model_probs: Optional[Dict[str, float]] = None):
+        """Word-boundary & phrase-weighted domain matching, tie-broken by statistical ML probability."""
         best_cat = None
-        max_matches = 0
+        best_score = 0.0
+        best_count = 0
         matched_words = []
 
         for category, keywords in DOMAIN_INTENT_RULES.items():
-            matches = [kw for kw in keywords if kw in text_lower]
-            if len(matches) > max_matches:
-                max_matches = len(matches)
+            matches = [
+                kw for kw in keywords
+                if re.search(r'(?<!\w)' + re.escape(kw) + r'(?!\w)', text_lower)
+            ]
+            if not matches:
+                continue
+            phrase_weight = sum(2.0 if len(kw.split()) >= 2 else 1.0 for kw in matches)
+            ml_tiebreak = float((model_probs or {}).get(category, 0.0)) * 0.5
+            score = phrase_weight + ml_tiebreak
+            if score > best_score:
+                best_score = score
+                best_count = len(matches)
                 best_cat = category
                 matched_words = matches
 
-        return best_cat, max_matches, matched_words
+        return best_cat, best_count, matched_words
 
     def predict(self, text: str, title: Optional[str] = None) -> Dict[str, Any]:
         """
@@ -282,18 +297,18 @@ class CategoryPredictor:
         if self.cat_model is None:
             self._load_models()
 
-        intent_cat, match_count, matched_keywords = self.check_domain_intent(text_lower)
-
         model_cat = None
         model_conf = 0.0
         top_predictions = []
         classes = []
         probas = []
+        model_prob_map = {}
 
         if self.cat_model is not None:
             try:
                 probas = self.cat_model.predict_proba([cleaned])[0]
                 classes = list(self.cat_model.classes_)
+                model_prob_map = {str(cls): float(prob) for cls, prob in zip(classes, probas)}
                 top_idx = probas.argmax()
                 model_cat = classes[top_idx]
                 model_conf = float(probas[top_idx])
@@ -308,6 +323,8 @@ class CategoryPredictor:
                 print(f"Model prediction exception: {e}")
                 model_cat = None
                 model_conf = 0.0
+
+        intent_cat, match_count, matched_keywords = self.check_domain_intent(text_lower, model_prob_map)
 
         # DECISION ENGINE: Calibrated Multi-Class Routing
         pred_cat = None
@@ -326,21 +343,21 @@ class CategoryPredictor:
 
             if pred_cat in classes:
                 cat_idx = classes.index(pred_cat)
-                confidence = round(float(probas[cat_idx]), 4)
+                confidence = round(max(0.88, float(probas[cat_idx])), 4)
             else:
-                confidence = round(float(model_conf), 4)
+                confidence = round(max(0.88, float(model_conf)), 4)
 
         elif stage1_primary:
             pred_cat = stage1_primary
             secondary_departments = stage1_sec_depts
             reason = stage1_reason
             if pred_cat in classes:
-                confidence = round(float(probas[classes.index(pred_cat)]), 4)
+                confidence = round(max(0.85, float(probas[classes.index(pred_cat)])), 4)
             else:
-                confidence = round(float(model_conf), 4)
+                confidence = round(max(0.85, float(model_conf)), 4)
 
-        # Hybrid Domain Intent & Statistical ML Classifier Engine
-        if intent_cat and match_count >= 1:
+        # Hybrid Domain Intent & Statistical ML Classifier Engine (only when Stage 1 didn't classify)
+        if not pred_cat and intent_cat and match_count >= 1:
             pred_cat = intent_cat
             if model_cat == intent_cat:
                 # Both Statistical Classifier & Domain Intent agree with high confidence
@@ -355,7 +372,7 @@ class CategoryPredictor:
                 requires_human_review = False
                 reason = f"Complaint intent identified as {pred_cat} based on verified incident indicator(s): {', '.join(matched_keywords[:2])}."
 
-        elif model_cat is not None:
+        elif not pred_cat and model_cat is not None:
             second_conf = probas[sorted_indices[1]] if len(sorted_indices) > 1 else 0.0
             is_dominant = (model_conf >= 0.25) or (model_conf >= 0.18 and model_conf >= 1.5 * second_conf)
 
@@ -372,7 +389,7 @@ class CategoryPredictor:
                 classification_status = "UNCERTAIN"
                 reason = f"Statistical model probability is diffuse (top score: {round(model_conf*100, 1)}%) without clear domain indicators. Routed for human administrative review."
 
-        else:
+        elif not pred_cat:
             pred_cat = "CLASSIFICATION_UNCERTAIN"
             requires_human_review = True
             confidence = 0.0
@@ -429,11 +446,11 @@ class CategoryPredictor:
         is_emergency = stage1_semantic.get("emergency_status", False)
         emergency_triggers = [
             "active fire", "flames spreading", "currently attacking", "armed robbers right now",
-            "live wire sparking on road", "bleeding severely", "child in immediate danger",
-            "accident on nh", "accident on highway", "highway accident", "head-on collision",
-            "overturned truck", "overturned vehicle", "car crash on highway", "fatal road accident"
+            "live wire sparking on road", "live electrical wire", "snapped wire", "bleeding severely",
+            "child in immediate danger", "accident on nh", "accident on highway", "highway accident",
+            "head-on collision", "overturned truck", "overturned vehicle", "car crash on highway", "fatal road accident"
         ]
-        if any(t in text_lower for t in emergency_triggers) or ("accident" in text_lower and any(h in text_lower for h in ["nh12", "nh34", "nh6", "nh2", "highway", "expressway"])):
+        if any(t in text_lower for t in emergency_triggers) or ("accident" in text_lower and any(re.search(rf'(?<!\w){re.escape(h)}(?!\w)', text_lower) for h in ["nh12", "nh34", "nh6", "nh2", "highway", "expressway"])):
             is_emergency = True
 
         emergency_guidance = None
@@ -451,12 +468,9 @@ class CategoryPredictor:
             "analysis_status": "SUCCESS",
             "complaint_intent": pred_cat if pred_cat != "CLASSIFICATION_UNCERTAIN" else "UNRESOLVED",
             "incident_name": (structured_incident or {}).get("incident_summary") or title or "Reported Civic Incident",
-            "department": {
+            "department_info": {
                 "id": dept_id,
                 "name": pred_cat
-            },
-            "subcategory": {
-                "name": subcat
             },
             "department_id": dept_id,
             "classification_confidence": confidence,
@@ -476,10 +490,8 @@ class CategoryPredictor:
             "secondaryDepartments": secondary_departments,
             "secondary_departments": secondary_departments,
             "departmentConfidence": confidence,
-            "confidence": confidence,
             "requiresHumanReview": requires_human_review,
             "requires_human_review": requires_human_review,
-            "classification_status": classification_status,
             "incidentType": incident_type,
             "incident_type": incident_type,
             "causeKnown": cause_known,

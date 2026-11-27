@@ -51,7 +51,8 @@ export default function MLInspector({ setCurrentRoute }) {
         affected_count: testAffected,
         ward: 'Ward 12',
         latitude: 22.9750,
-        longitude: 88.4340
+        longitude: 88.4340,
+        force_ai_reasoning: true
       });
       setTestResult(res.data.preview);
     } catch (err) {
@@ -127,7 +128,7 @@ export default function MLInspector({ setCurrentRoute }) {
               Hybrid Spatio-Textual Fusion Engine
             </div>
             <div style={{ fontSize: '0.75rem', color: 'var(--accent-emerald)', marginTop: '8px' }}>
-              Radius: 350m • Vocab: 8,000 N-Grams
+              Radius: 350m • Vocab: {(metrics?.duplicate_engine?.vocabulary_size || 15000).toLocaleString()} N-Grams
             </div>
           </div>
 
@@ -136,7 +137,7 @@ export default function MLInspector({ setCurrentRoute }) {
               Model 4 • Resolution Time
             </div>
             <div style={{ fontSize: '2rem', fontWeight: 900, color: 'var(--text-primary)', margin: '6px 0' }}>
-              0.33 <span style={{ fontSize: '1rem', fontWeight: 600 }}>Days</span>
+              {metrics?.resolution_model?.mean_absolute_error_days ?? 0.33} <span style={{ fontSize: '1rem', fontWeight: 600 }}>Days</span>
             </div>
             <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
               Mean Absolute Error (Random Forest Regressor)
@@ -250,12 +251,30 @@ export default function MLInspector({ setCurrentRoute }) {
                     </strong>
                   </div>
 
-                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', paddingBottom: '8px', borderBottom: '1px solid var(--border-subtle)' }}>
                     <span style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>5. Duplicate Detected:</span>
-                    <strong style={{ color: testResult.duplicate_detection?.is_duplicate ? '#facc15' : '#cbd5e1' }}>
+                    <strong style={{ color: testResult.duplicate_detection?.is_duplicate ? '#facc15' : 'var(--text-secondary)' }}>
                       {testResult.duplicate_detection?.is_duplicate ? `Yes (${testResult.duplicate_detection.max_similarity}% match)` : 'No (Unique issue)'}
                     </strong>
                   </div>
+
+                  {testResult.summary?.reason && (
+                    <div style={{
+                      marginTop: '6px',
+                      padding: '10px 12px',
+                      borderRadius: '8px',
+                      background: 'rgba(56, 189, 248, 0.08)',
+                      border: '1px solid rgba(56, 189, 248, 0.25)',
+                      fontSize: '0.8rem',
+                      lineHeight: 1.5,
+                      color: 'var(--text-secondary)'
+                    }}>
+                      <div style={{ fontWeight: 700, color: 'var(--accent-cyan)', marginBottom: '3px', fontSize: '0.74rem', textTransform: 'uppercase' }}>
+                        {testResult.summary?.ai_justification?.used ? `AI + ML Justification (${testResult.summary.ai_justification.engine})` : 'ML Classification Rationale'}
+                      </div>
+                      {testResult.summary.reason}
+                    </div>
+                  )}
                 </div>
               ) : (
                 <div style={{ color: 'var(--text-muted)', fontSize: '0.85rem', textAlign: 'center', padding: '20px 0' }}>

@@ -708,13 +708,7 @@ export default function DepartmentDirectory({ onSelectDepartment }) {
               }}
             >
               30 Municipal Departments,{' '}
-              <span style={{
-                background: isDark
-                  ? 'linear-gradient(135deg, #60a5fa 0%, #38bdf8 50%, #34d399 100%)'
-                  : 'linear-gradient(135deg, #2563eb 0%, #0284c7 50%, #059669 100%)',
-                WebkitBackgroundClip: 'text',
-                WebkitTextFillColor: 'transparent'
-              }}>
+              <span className="dept-hero-highlight">
                 Complaint Emails & Helplines
               </span>
             </h1>

@@ -1,20 +1,24 @@
 {
   "Agriculture": [
     "Agricultural Irrigation Canal Dry During Sowing Season",
-    "Artificial Shortage and Black Marketing of Urea Fertilizer"
+    "Artificial Shortage and Black Marketing of Urea Fertilizer",
+    "Irrigation Canal Water Siltation"
   ],
   "Animal Resources": [
     "Rabid Stray Dog Menace Endangering Pedestrians",
+    "Stray Cattle & Livestock Road Obstruction",
     "Stray Cattle Blocking Arterial Roadway"
   ],
   "Building & Municipal Engineering": [
+    "Dangerous Dilapidated Building",
     "Deep Excavation Endangering Adjacent Residential Homes",
     "Dilapidated Dangerous Building at Risk of Collapse",
     "Unauthorized & Illegal Multi-Story Construction"
   ],
   "Consumer Affairs": [
     "Defective Appliance Warranty Refusal",
-    "MRP Violation & Overcharging"
+    "MRP Violation & Overcharging",
+    "Retailer Charging Above MRP"
   ],
   "Cyber Crime": [
     "Account Hacking / Unauthorized Access",
@@ -25,27 +29,40 @@
   ],
   "Disaster Management": [
     "Cyclone / Storm Devastation & Uprooted Trees",
+    "Flood Inundation & Rescue",
     "River Embankment Breach & Flood Inundation"
   ],
   "Drainage & Sewerage": [
     "Blocked Sewer & Foul Sludge Overflow",
     "Monsoon Waterlogging & Choked Drains",
-    "Open & Broken Manhole Cover"
+    "Open & Broken Manhole Cover",
+    "Open / Missing Manhole Cover"
   ],
   "Education \u2013 Schools": [
     "Mid-Day Meal Quality & Unhygienic Kitchen",
+    "School Building Urgent Repair / Roof Seepage",
     "School Infrastructure Structural Cracks"
   ],
   "Electricity & Power": [
     "Damaged Transformer & Sparking",
     "Faulty Electricity Meter & Billing Discrepancy",
     "Frequent Power Outages & Low Voltage",
-    "Snapped Overhead Electric Cable"
+    "Frequent Voltage Fluctuation",
+    "Open Live Wire / Electrical Hazard",
+    "Open Live Wire / Sparking Hazard",
+    "Snapped Overhead Electric Cable",
+    "Transformer Sparking / Failure",
+    "Transformer Sparking / Overheating",
+    "Voltage Fluctuation"
   ],
   "Environment & Pollution": [
+    "Chemical Effluent & Water Pollution",
+    "Industrial Air / Smoke Pollution",
     "Industrial Chemical Smoke & Toxic Fumes",
+    "Industrial Smoke & Air Emissions",
     "Severe Noise Pollution Beyond Permissible Limits",
-    "Toxic Effluent Discharge into Public Water Body"
+    "Toxic Effluent Discharge into Public Water Body",
+    "Toxic Smoke / Illegal Waste Burning"
   ],
   "Fire & Emergency Services": [
     "Commercial Chemical / Cylinder Explosion Hazard",
@@ -53,34 +70,45 @@
   ],
   "Food & Public Distribution": [
     "Overcharging and Siphoning PDS Sugar and Kerosene",
-    "Ration Dealer Distributing Substandard Grains"
+    "Ration Dealer Distributing Substandard Grains",
+    "Ration Shop PDS Irregularity"
   ],
   "Forest & Wildlife": [
     "Illegal Timber Felling in Reserved Forest",
+    "Illegal Tree Cutting & Timber Smuggling",
     "Wild Elephant Herd Incursion into Village"
   ],
   "Health & Hospitals": [
+    "Emergency Ward Shortage & Delay",
     "Essential Medicines Out of Stock",
-    "Hospital Medical Negligence Inquiry"
+    "Hospital Administration Delay",
+    "Hospital Emergency Services Unavailable",
+    "Hospital Medical Negligence Inquiry",
+    "Medical Staff / Doctor Absenteeism"
   ],
   "Higher Education": [
     "College Marks Sheet and Degree Certificate Delay",
-    "Higher Education Scholarship Disbursement Delay"
+    "Higher Education Scholarship Disbursement Delay",
+    "University Examination Result Discrepancy"
   ],
   "Housing & Urban Development": [
+    "Housing Scheme Disbursement Delay",
     "Housing Scheme Subsidy Disbursement Delay",
     "Substandard Construction in Government Urban Housing Project"
   ],
   "Labour & Employment": [
     "Unpaid Minimum Wages & Contractor Exploitation",
+    "Unpaid Worker Wages / Salary Withheld",
     "Workplace Fatality / Industrial Injury Compensation"
   ],
   "Land & Land Records": [
     "Delay in Land Mutation and Record of Rights (Porcha)",
+    "Encroachment on Govt Land",
     "Illegal Encroachment on Government Vested Land / Public Pond"
   ],
   "Parks & Public Spaces": [
     "Damaged Children's Playground Equipment",
+    "Damaged Swings & Playground",
     "Public Park Neglect & Wild Overgrowth"
   ],
   "Police & Law Enforcement": [
@@ -88,54 +116,71 @@
     "Extortion / Intimidation",
     "Missing Person Report",
     "Physical Assault",
-    "Theft / Burglary"
+    "Public Nuisance / Trespass",
+    "Snatching / Street Robbery",
+    "Theft / Burglary",
+    "Vehicle Theft"
   ],
   "Public Grievance / General Administration": [
     "Bribery Demand and Harassment by Municipal Dealing Assistant",
+    "Delay in Government Service Application",
     "Delay in Government Service Delivery (Trade License / Caste)"
   ],
   "Public Health & Sanitation": [
     "Animal Carcass Removal & Disinfection",
-    "Mosquito Breeding & Dengue Outbreak"
+    "Mosquito Breeding & Dengue Outbreak",
+    "Mosquito Breeding & Dengue Risk"
   ],
   "Public Transport": [
+    "Bus Route Cancellation / Absence",
     "Bus Route Non-Operation & Irregularity",
     "Overcharging and Auto-Rickshaw Fare Gouging"
   ],
   "Railway-related Public Complaints": [
     "Level Crossing Gate Delay & Safety",
+    "Railway Station Approach Sanitation",
     "Station Platform Amenities & Sanitation"
   ],
   "Roads & Public Works": [
     "Broken Bridge / Culvert Railing",
     "Damaged Footpath & Broken Pavers",
+    "Damaged Footpath / Paver Blocks",
+    "Pothole / Surface Crater",
     "Potholes & Cratered Road Surface",
     "Road Cave-In & Sinkhole"
   ],
   "Solid Waste Management": [
     "Door-to-Door Waste Collection Halted",
     "Illegal Roadside Waste Dumping",
-    "Overflowing Garbage Vat & Foul Stench"
+    "Missed Door-to-Door Waste Collection",
+    "Overflowing Garbage Vat & Foul Stench",
+    "Overflowing Garbage Vat / Bin"
   ],
   "Street Lighting & Electrical": [
     "Dark Street & Defective LED Streetlights",
+    "Streetlight Completely Off",
     "Tilted & Rusted Streetlight Pole"
   ],
   "Traffic & Road Safety": [
     "Dangerous Rash Driving & Drag Racing",
     "Fatal Vehicle Collision",
     "Illegal Obstruction & Parking",
+    "Road Traffic Accident / Vehicular Collision",
+    "Traffic Signal Malfunction",
     "Traffic Signal Malfunction & Chaos"
   ],
   "Water Supply": [
     "Contaminated & Muddy Drinking Water",
+    "Low Pressure / Intermittent Supply",
     "Major Pipeline Burst & Water Wastage",
+    "Pipeline Burst / Leakage",
     "Total Water Supply Disruption"
   ],
   "Women & Child Safety": [
     "Child Abuse / Child Labour",
     "Domestic Violence",
     "Eve Teasing / Public Street Harassment",
-    "Stalking / Cyber Harassment"
+    "Stalking / Cyber Harassment",
+    "Street Harassment / Eve Teasing"
   ]
 }

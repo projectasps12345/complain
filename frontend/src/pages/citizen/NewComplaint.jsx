@@ -349,6 +349,14 @@ export default function NewComplaint({ setCurrentRoute, setSelectedComplaintId }
       const optimizedFile = await compressImageForAI(imgFile);
       const fd = new FormData();
       fd.append('evidence', optimizedFile);
+      if (title) fd.append('title', title);
+      if (description) fd.append('description', description);
+      const activeTextCat = (userOverrodeCategory && selectedCategory !== 'AI Auto Detect')
+        ? selectedCategory
+        : (mlPreview?.summary?.primaryDepartment || mlPreview?.category_prediction?.category || '');
+      if (activeTextCat && activeTextCat !== 'CLASSIFICATION_UNCERTAIN') {
+        fd.append('category', activeTextCat);
+      }
 
       const res = await api.post('/evidence/preview-analysis', fd, {
         headers: { 'Content-Type': 'multipart/form-data' }
@@ -362,19 +370,6 @@ export default function NewComplaint({ setCurrentRoute, setSelectedComplaintId }
       if (res.data?.analysis) {
         const anl = res.data.analysis;
         setVisualAnalysis(anl);
-
-        // Auto-select category only if citizen has not entered an incident description yet
-        const detectedDept = anl.incident?.visual_category || anl.category_prediction?.department;
-        const detectedSubcat = anl.incident?.visual_subcategory || anl.category_prediction?.subcategory;
-
-        if (detectedDept && detectedDept !== 'UNKNOWN' && detectedDept !== 'INSUFFICIENT_VISUAL_EVIDENCE') {
-          if ((!description || description.trim().length < 6) && (selectedCategory === 'AI Auto Detect' || !selectedCategory)) {
-            setSelectedCategory(detectedDept);
-            if (detectedSubcat && detectedSubcat !== 'General' && detectedSubcat !== 'General Issue') {
-              setSelectedSubcategory(detectedSubcat);
-            }
-          }
-        }
       }
     } catch (err) {
       if (currentReqId === analysisRequestIdRef.current) {
@@ -440,29 +435,48 @@ export default function NewComplaint({ setCurrentRoute, setSelectedComplaintId }
     }
   }, [selectedCategory, mlPreview, taxonomy]);
 
-  // 3. Debounced real-time ML prediction preview as citizen types
+  // 3. Debounced real-time ML + Multimodal Vision prediction preview as citizen types or attaches evidence
   useEffect(() => {
-    if (!description || description.trim().length < 6) {
+    const fallbackVisualText = visualAnalysis?.suggested_description || visualAnalysis?.scene?.description || '';
+    const effectiveText = description && description.trim().length >= 5
+      ? description
+      : (fallbackVisualText.length >= 5 ? fallbackVisualText : '');
+
+    if (!effectiveText) {
       setMlPreview(null);
       return;
     }
+
+    const visualSeverityStr = typeof visualAnalysis?.visual_severity === 'object'
+      ? visualAnalysis?.visual_severity?.level
+      : visualAnalysis?.visual_severity;
+    const visualCat = visualAnalysis?.incident?.visual_category || visualAnalysis?.category_prediction?.department || visualAnalysis?.predicted_category || null;
+    const visualLabel = visualAnalysis?.detected_incident || visualAnalysis?.incident?.detected_incident || null;
 
     const timer = setTimeout(async () => {
       setPreviewLoading(true);
       try {
         const res = await api.post('/complaints/preview-ml', {
-          text: `${title} ${description}`,
+          title,
+          text: title ? `${title} — ${effectiveText}` : effectiveText,
           latitude: locationData.latitude || 22.7230,
           longitude: locationData.longitude || 88.4800,
           severity,
           location_type: locationType,
           ward: locationData.ward || locationData.gram_panchayat || 'Ward 1',
-          affected_count: affectedCount
+          affected_count: affectedCount,
+          is_emergency: isEmergency,
+          visual_severity: visualSeverityStr || null,
+          visual_category: visualCat,
+          visual_label: visualLabel,
+          evidence_consistency: visualAnalysis?.evidence_consistency || visualAnalysis?.evidence_match || 'MATCH',
+          spam_score: visualAnalysis?.spam_score,
+          fraud_risk_level: visualAnalysis?.fraud_risk_level
         });
         setMlPreview(res.data.preview);
 
         // Auto-detect emergency if ML engine flagged it
-        if (res.data.preview?.summary?.is_emergency) {
+        if (res.data.preview?.summary?.is_emergency || res.data.preview?.priority_prediction?.priority === 'CRITICAL') {
           setIsEmergency(true);
         }
       } catch (err) {
@@ -470,10 +484,10 @@ export default function NewComplaint({ setCurrentRoute, setSelectedComplaintId }
       } finally {
         setPreviewLoading(false);
       }
-    }, 450);
+    }, 400);
 
     return () => clearTimeout(timer);
-  }, [title, description, locationData, severity, locationType, affectedCount]);
+  }, [title, description, locationData, severity, locationType, affectedCount, isEmergency, visualAnalysis]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -497,8 +511,8 @@ export default function NewComplaint({ setCurrentRoute, setSelectedComplaintId }
       formData.append('title', title || 'Civic Issue Report');
       formData.append('description', description);
 
-      formData.append('category', resolvedCategory);
-      formData.append('subcategory', resolvedSubcategory);
+      formData.append('category', (userOverrodeCategory && selectedCategory && selectedCategory !== 'AI Auto Detect') ? selectedCategory : 'AI Auto Detect');
+      formData.append('subcategory', (userOverrodeCategory && selectedSubcategory && selectedSubcategory !== 'Auto-Infer with AI') ? selectedSubcategory : 'Auto-Infer with AI');
       formData.append('department_name', resolvedCategory);
       formData.append('target_department', resolvedCategory);
       formData.append('location_type', locationType);
@@ -922,6 +936,22 @@ export default function NewComplaint({ setCurrentRoute, setSelectedComplaintId }
                           }
                           setSubmitError('');
                           setActiveStep(2);
+                          if (description && description.trim().length >= 8 && !mlPreview?.summary?.ai_justification?.used) {
+                            api.post('/complaints/preview-ml', {
+                              title,
+                              text: title ? `${title} — ${description}` : description,
+                              latitude: locationData.latitude || 22.7230,
+                              longitude: locationData.longitude || 88.4800,
+                              severity,
+                              location_type: locationType,
+                              ward: locationData.ward || locationData.gram_panchayat || 'Ward 1',
+                              affected_count: affectedCount,
+                              is_emergency: isEmergency,
+                              force_ai_reasoning: true
+                            }).then((res) => {
+                              if (res.data?.preview) setMlPreview(res.data.preview);
+                            }).catch(() => {});
+                          }
                         }}
                         className="btn btn-primary step-nav-btn step-nav-btn-next"
                       >
@@ -960,7 +990,11 @@ export default function NewComplaint({ setCurrentRoute, setSelectedComplaintId }
                               <div className="ai-classification-title-wrap">
                                 <div className="ai-classification-pretitle">
                                   <span>Automated Department Routing</span>
-                                  <span className="ai-classification-pill-status">AI Verified</span>
+                                  <span className="ai-classification-pill-status">
+                                    {mlPreview.summary?.ai_justification?.used
+                                      ? (mlPreview.summary.ai_justification.mode === 'ai_resolved_untrained' ? 'AI Classified & Justified' : 'Hybrid AI + ML Verified')
+                                      : 'ML Verified'}
+                                  </span>
                                 </div>
                                 <h4 className="ai-classification-dept-name">
                                   {mlPreview.summary?.primaryDepartment || mlPreview.category_prediction?.category}
@@ -1424,8 +1458,8 @@ export default function NewComplaint({ setCurrentRoute, setSelectedComplaintId }
                           <span style={{ fontSize: '0.72rem', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 700, display: 'block' }}>
                             Priority & SLA
                           </span>
-                          <span style={{ fontSize: '0.9rem', color: severity === 'Critical' ? '#dc2626' : 'var(--text-primary)', fontWeight: 700 }}>
-                            {severity.toUpperCase()} • {mlPreview?.priority_prediction?.sla_hours || 72}h SLA
+                          <span style={{ fontSize: '0.9rem', color: (mlPreview?.priority_prediction?.priority || severity.toUpperCase()) === 'CRITICAL' ? '#dc2626' : 'var(--text-primary)', fontWeight: 700 }}>
+                            {mlPreview?.priority_prediction?.priority || severity.toUpperCase()} • {mlPreview?.priority_prediction?.sla_hours || 72}h SLA
                           </span>
                         </div>
                       </div>
@@ -1757,6 +1791,11 @@ export default function NewComplaint({ setCurrentRoute, setSelectedComplaintId }
                           SLA Window: <strong style={{ color: 'var(--text-primary)' }}>{mlPreview.priority_prediction?.sla_hours} Hours</strong>
                         </span>
                       </div>
+                      {(mlPreview.priority_prediction?.justification || mlPreview.summary?.priority_justification) && (
+                        <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '8px', lineHeight: 1.45 }}>
+                          <strong>Justification:</strong> {mlPreview.priority_prediction?.justification || mlPreview.summary?.priority_justification}
+                        </div>
+                      )}
                       {mlPreview.priority_prediction?.risk_factors && (
                         <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '6px' }}>
                           Factors: {mlPreview.priority_prediction.risk_factors.join(' • ')}

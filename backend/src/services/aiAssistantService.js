@@ -1,10 +1,74 @@
 const axios = require('axios');
+const mlClient = require('./mlClient');
+
+const CANONICAL_30_DEPARTMENTS = [
+  'Police & Law Enforcement',
+  'Cyber Crime',
+  'Women & Child Safety',
+  'Traffic & Road Safety',
+  'Roads & Public Works',
+  'Drainage & Sewerage',
+  'Water Supply',
+  'Solid Waste Management',
+  'Street Lighting & Electrical',
+  'Public Health & Sanitation',
+  'Fire & Emergency Services',
+  'Disaster Management',
+  'Environment & Pollution',
+  'Parks & Public Spaces',
+  'Building & Municipal Engineering',
+  'Land & Land Records',
+  'Housing & Urban Development',
+  'Electricity & Power',
+  'Public Transport',
+  'Railway-related Public Complaints',
+  'Health & Hospitals',
+  'Food & Public Distribution',
+  'Consumer Affairs',
+  'Education – Schools',
+  'Higher Education',
+  'Labour & Employment',
+  'Agriculture',
+  'Animal Resources',
+  'Forest & Wildlife',
+  'Public Grievance / General Administration'
+];
 
 class AIAssistantService {
   constructor() {
-    this.defaultGroqModel = 'llama-3.1-8b-instant';
+    this.defaultGroqModel = 'openai/gpt-oss-20b';
+    this.defaultGeminiModel = process.env.GEMINI_VISION_MODEL || 'gemini-3.5-flash-lite';
     this.defaultOpenRouterModel = 'meta-llama/llama-3.3-70b-instruct';
-    this.mlServiceUrl = process.env.ML_SERVICE_URL || 'https://civicpulse-ml-service.onrender.com';
+    this.mlServiceUrl = process.env.ML_SERVICE_URL || 'http://127.0.0.1:8000';
+  }
+
+  normalizeCanonicalDepartment(raw) {
+    if (!raw || typeof raw !== 'string') return 'Public Grievance / General Administration';
+    const trimmed = raw.trim();
+    if (trimmed === 'Education - Schools') return 'Education – Schools';
+    const exact = CANONICAL_30_DEPARTMENTS.find(d => d.toLowerCase() === trimmed.toLowerCase());
+    if (exact) return exact;
+    const lower = trimmed.toLowerCase();
+    for (const d of CANONICAL_30_DEPARTMENTS) {
+      if (lower.includes(d.toLowerCase()) || d.toLowerCase().includes(lower)) return d;
+    }
+    if (/wildlife|snake|monkey|elephant|forest|timber/i.test(lower)) return 'Forest & Wildlife';
+    if (/animal|stray dog|cattle|veterinary|rabies/i.test(lower)) return 'Animal Resources';
+    if (/police|theft|crime|assault|fir|murder|robbery|snatch/i.test(lower)) return 'Police & Law Enforcement';
+    if (/cyber|upi|otp|phishing|scam|hack/i.test(lower)) return 'Cyber Crime';
+    if (/women|child|harass|stalk|domestic/i.test(lower)) return 'Women & Child Safety';
+    if (/traffic|accident|signal|highway|collision/i.test(lower)) return 'Traffic & Road Safety';
+    if (/road|pothole|asphalt|footpath|pavement/i.test(lower)) return 'Roads & Public Works';
+    if (/drain|sewer|manhole|waterlog/i.test(lower)) return 'Drainage & Sewerage';
+    if (/water|tap|pipeline/i.test(lower)) return 'Water Supply';
+    if (/garbage|waste|trash|bin|dumping/i.test(lower)) return 'Solid Waste Management';
+    if (/streetlight|street light|lamp/i.test(lower)) return 'Street Lighting & Electrical';
+    if (/electric|power|transformer|voltage|wire/i.test(lower)) return 'Electricity & Power';
+    if (/hospital|doctor|medical|clinic|health/i.test(lower)) return 'Health & Hospitals';
+    if (/fire|blaze|flame|cylinder/i.test(lower)) return 'Fire & Emergency Services';
+    if (/flood|cyclone|disaster|storm/i.test(lower)) return 'Disaster Management';
+    if (/pollution|smoke|noise|effluent/i.test(lower)) return 'Environment & Pollution';
+    return 'Public Grievance / General Administration';
   }
 
   /**
@@ -65,19 +129,6 @@ class AIAssistantService {
     const { provider, apiKey } = this.resolveConfig(clientApiKey, clientProvider);
     if (apiKey && cleanIssue) {
       try {
-        let endpoint = provider === 'openrouter' 
-          ? 'https://openrouter.ai/api/v1/chat/completions' 
-          : 'https://api.groq.com/openai/v1/chat/completions';
-
-        const headers = {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${apiKey}`
-        };
-        if (provider === 'openrouter') {
-          headers['HTTP-Referer'] = 'http://localhost:3000';
-          headers['X-Title'] = 'CivicPulse AI Incident Understanding';
-        }
-
         const systemPrompt = `You are CivicPulse AI Complaint Understanding Assistant.
 Your mission is to understand civic incidents deeply, extract structured facts, and identify if crucial operational details are missing.
 
@@ -112,26 +163,55 @@ ${location ? `Location provided: "${location}"` : 'Location: Not provided'}
 
 Return the JSON object now.`;
 
-        const resp = await axios.post(endpoint, {
-          model: provider === 'openrouter' ? this.defaultOpenRouterModel : this.defaultGroqModel,
-          messages: [
-            { role: 'system', content: systemPrompt },
-            { role: 'user', content: userPrompt }
-          ],
-          temperature: 0.2,
-          max_tokens: 800,
-          response_format: { type: 'json_object' }
-        }, { headers, timeout: 2500 });
+        let raw = null;
+        if (provider === 'gemini') {
+          const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${this.defaultGeminiModel}:generateContent?key=${apiKey}`;
+          const geminiRes = await axios.post(
+            geminiUrl,
+            {
+              contents: [{ parts: [{ text: `${systemPrompt}\n\n${userPrompt}` }] }],
+              generationConfig: { responseMimeType: 'application/json', temperature: 0.2 }
+            },
+            { timeout: 6000 }
+          );
+          raw = geminiRes.data?.candidates?.[0]?.content?.parts?.[0]?.text;
+        } else {
+          const endpoint = provider === 'openrouter'
+            ? 'https://openrouter.ai/api/v1/chat/completions'
+            : 'https://api.groq.com/openai/v1/chat/completions';
 
-        const raw = resp?.data?.choices?.[0]?.message?.content;
+          const headers = {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${apiKey}`
+          };
+          if (provider === 'openrouter') {
+            headers['HTTP-Referer'] = 'http://localhost:3000';
+            headers['X-Title'] = 'CivicPulse AI Incident Understanding';
+          }
+
+          const resp = await axios.post(endpoint, {
+            model: provider === 'openrouter' ? this.defaultOpenRouterModel : this.defaultGroqModel,
+            messages: [
+              { role: 'system', content: systemPrompt },
+              { role: 'user', content: userPrompt }
+            ],
+            temperature: 0.2,
+            max_tokens: 800,
+            response_format: { type: 'json_object' }
+          }, { headers, timeout: 4000 });
+
+          raw = resp?.data?.choices?.[0]?.message?.content;
+        }
+
         if (raw) {
-          const parsed = JSON.parse(raw);
+          const cleanedJson = raw.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '');
+          const parsed = JSON.parse(cleanedJson);
           return {
             success: true,
             structured_incident: parsed,
             is_vague: Boolean(parsed.is_vague),
             clarification_questions: parsed.clarification_questions || [],
-            source: 'LLM Deep Incident Understanding'
+            source: provider === 'gemini' ? 'Gemini Deep Incident Understanding' : 'LLM Deep Incident Understanding'
           };
         }
       } catch (err) {
@@ -234,38 +314,31 @@ ${clarificationContext}
 Produce the JSON object now.`;
 
     if (apiKey) {
+      let parsed = null;
+      let usedSource = 'CivicPulse Grounded Synthesis Engine';
+      let usedModel = 'Built-in Contextual NLP';
+
       try {
         if (provider === 'gemini') {
-          const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${apiKey}`;
+          const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${this.defaultGeminiModel}:generateContent?key=${apiKey}`;
           const geminiRes = await axios.post(
             geminiUrl,
             {
               contents: [{ parts: [{ text: `${systemPrompt}\n\n${userPrompt}` }] }],
               generationConfig: { responseMimeType: 'application/json', temperature: 0.2 }
             },
-            { timeout: 7000 }
+            { timeout: 8000 }
           );
 
           const geminiText = geminiRes.data?.candidates?.[0]?.content?.parts?.[0]?.text;
           if (geminiText) {
-            const parsed = JSON.parse(geminiText);
-            const isAccident = /\b(accident|collision|crash|pileup|overturned|nh\s*\d+|national highway|highway accident)\b/i.test(issue + ' ' + (parsed.title || '') + ' ' + (parsed.description || ''));
-            const isCritical = isHazardous === 'Yes' || isAccident || parsed.priority === 'CRITICAL';
-            return {
-              success: true,
-              source: 'CivicPulse Gemini Intelligence',
-              model: 'gemini-3.5-flash-lite',
-              title: parsed.title,
-              description: parsed.description || parsed.formal_description,
-              department: isAccident ? 'Traffic & Road Safety' : (parsed.department || 'Traffic & Road Safety'),
-              subcategory: isAccident ? 'Road Traffic Accident / Vehicular Collision' : (parsed.subcategory || 'General'),
-              priority: isCritical ? 'CRITICAL' : 'HIGH',
-              is_emergency: isCritical,
-              original_input: issue
-            };
+            const cleanJson = geminiText.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '');
+            parsed = JSON.parse(cleanJson);
+            usedSource = 'CivicPulse Gemini Intelligence';
+            usedModel = this.defaultGeminiModel;
           }
         } else {
-          let endpoint = provider === 'openrouter'
+          const endpoint = provider === 'openrouter'
             ? 'https://openrouter.ai/api/v1/chat/completions'
             : 'https://api.groq.com/openai/v1/chat/completions';
 
@@ -280,15 +353,12 @@ Produce the JSON object now.`;
 
           const modelsToTry = provider === 'openrouter'
             ? [params.model || this.defaultOpenRouterModel]
-            : [params.model, 'llama-3.1-8b-instant', 'llama-3.3-70b-versatile'].filter(Boolean);
-
-          let response = null;
-          let usedModel = modelsToTry[0];
+            : [params.model, 'openai/gpt-oss-20b', 'openai/gpt-oss-120b', 'qwen/qwen3.8-27b'].filter(Boolean);
 
           for (const m of modelsToTry) {
             try {
               usedModel = m;
-              response = await axios.post(
+              const response = await axios.post(
                 endpoint,
                 {
                   model: m,
@@ -300,42 +370,60 @@ Produce the JSON object now.`;
                   max_tokens: 1024,
                   response_format: { type: 'json_object' }
                 },
-                { headers, timeout: 4000 }
+                { headers, timeout: 5000 }
               );
-              if (response?.data?.choices?.[0]?.message?.content) break;
-            } catch (modelErr) {
-              response = null;
-              if (modelErr.response && (modelErr.response.status === 404 || modelErr.response.status === 401)) {
+              const content = response?.data?.choices?.[0]?.message?.content;
+              if (content) {
+                const cleanJson = content.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '');
+                parsed = JSON.parse(cleanJson);
+                usedSource = provider === 'openrouter' ? 'OpenRouter LLM' : `Groq AI (${m.replace('openai/', '')})`;
                 break;
               }
+            } catch (modelErr) {
+              if (modelErr.response && (modelErr.response.status === 404 || modelErr.response.status === 401)) {
+                continue;
+              }
             }
-          }
-
-          const content = response?.data?.choices?.[0]?.message?.content;
-          if (content) {
-            const parsed = JSON.parse(content);
-            const isAccident = /\b(accident|collision|crash|pileup|overturned|nh\s*\d+|national highway|highway accident)\b/i.test(issue + ' ' + (parsed.title || '') + ' ' + (parsed.description || ''));
-            const isCritical = isHazardous === 'Yes' || isAccident || parsed.priority === 'CRITICAL';
-            return {
-              success: true,
-              source: provider === 'openrouter' ? 'OpenRouter LLM' : `Groq AI (${usedModel.replace('openai/', '')})`,
-              model: usedModel,
-              title: parsed.title,
-              description: parsed.description || parsed.formal_description,
-              department: isAccident ? 'Traffic & Road Safety' : (parsed.department || 'Traffic & Road Safety'),
-              subcategory: isAccident ? 'Road Traffic Accident / Vehicular Collision' : (parsed.subcategory || 'General'),
-              priority: isCritical ? 'CRITICAL' : (parsed.priority || 'HIGH'),
-              is_emergency: isCritical,
-              original_input: issue
-            };
           }
         }
       } catch (err) {
         console.warn('[AIAssistantService] Real LLM request failed, falling back to grounded NLP:', err.message);
       }
+
+      if (parsed && (parsed.description || parsed.formal_description)) {
+        const draftDesc = parsed.description || parsed.formal_description;
+        const mlTriage = await mlClient.predictAll({
+          text: `${parsed.title || ''} ${draftDesc}`,
+          location_type: locationType || 'Residential',
+          affected_count: Number(affectedEstimate) || 50,
+          is_emergency: isHazardous === 'Yes'
+        }).catch(() => null);
+
+        const mlDept = mlTriage?.summary?.primaryDepartment || mlTriage?.category_prediction?.category;
+        const resolvedDept = (mlDept && mlDept !== 'CLASSIFICATION_UNCERTAIN')
+          ? mlDept
+          : (parsed.department || 'Public Grievance / General Administration');
+        const resolvedSubcat = mlTriage?.summary?.subcategory || parsed.subcategory || 'General';
+        const isCritical = isHazardous === 'Yes' || Boolean(mlTriage?.summary?.is_emergency) || mlTriage?.priority_prediction?.priority === 'CRITICAL';
+        const resolvedPriority = isCritical ? 'CRITICAL' : (mlTriage?.priority_prediction?.priority || parsed.priority || 'MEDIUM');
+
+        return {
+          success: true,
+          source: usedSource,
+          model: usedModel,
+          title: parsed.title,
+          description: draftDesc,
+          department: resolvedDept,
+          subcategory: resolvedSubcat,
+          priority: resolvedPriority,
+          sla_hours: mlTriage?.priority_prediction?.sla_hours || (isCritical ? 24 : 72),
+          is_emergency: isCritical,
+          original_input: issue
+        };
+      }
     }
 
-    return this.generateSmartFallback({
+    const fallbackDraft = this.generateSmartFallback({
       issue,
       location,
       isHazardous,
@@ -344,6 +432,21 @@ Produce the JSON object now.`;
       locationType,
       clarificationAnswers
     });
+    const mlTriage = await mlClient.predictAll({
+      text: `${fallbackDraft.title || ''} ${fallbackDraft.description || issue}`,
+      location_type: locationType || 'Residential',
+      affected_count: Number(affectedEstimate) || 50,
+      is_emergency: isHazardous === 'Yes'
+    }).catch(() => null);
+    if (mlTriage?.summary?.primaryDepartment && mlTriage.summary.primaryDepartment !== 'CLASSIFICATION_UNCERTAIN') {
+      fallbackDraft.department = mlTriage.summary.primaryDepartment;
+      fallbackDraft.subcategory = mlTriage.summary.subcategory || fallbackDraft.subcategory;
+    }
+    if (mlTriage?.priority_prediction?.priority) {
+      fallbackDraft.priority = mlTriage.priority_prediction.priority;
+      fallbackDraft.is_emergency = fallbackDraft.is_emergency || mlTriage.priority_prediction.priority === 'CRITICAL';
+    }
+    return fallbackDraft;
   }
 
   generateSmartFallback(opts) {
@@ -416,6 +519,162 @@ Produce the JSON object now.`;
       is_emergency: isCritical,
       original_input: cleanIssue
     };
+  }
+
+  /**
+   * Stage 2 AI Classification, Priority Assessment & Justification Engine
+   * Handles untrained/novel complaints, ambiguous phrasing, and provides explicit justification
+   * for both Department routing and Priority/SLA determination via Gemini + Groq failover.
+   */
+  async classifyAndJustifyWithAI(params) {
+    const {
+      text = '',
+      title = '',
+      location_type = 'Residential',
+      severity = 'Medium',
+      affected_count = 50,
+      ward = '',
+      is_emergency = false,
+      mlCategory = null,
+      mlSubcategory = null,
+      mlPriority = null,
+      mlConfidence = null
+    } = params || {};
+
+    const cleanText = `${title ? title + ' — ' : ''}${text}`.trim();
+    if (cleanText.length < 6) return null;
+
+    const systemPrompt = `You are the CivicPulse AI Civic Triage, Department Classification & Priority Reasoning Engine.
+Your task:
+1. Analyze the citizen complaint and classify it into EXACTLY ONE canonical department from the 30 official West Bengal civic departments listed below — even if the phrasing is informal, unusual, or outside fixed keyword templates.
+2. Assign an accurate operational Priority ("LOW", "MEDIUM", "HIGH", or "CRITICAL") strictly following civic triage safety standards:
+   - CRITICAL (24h SLA): Immediate life-safety hazard, active fire/explosion, live/sparking electrical wire, highway crash/serious accident, ongoing violent assault, missing child/elderly person, open manhole near school/children.
+   - HIGH (48h SLA): Major public health/contamination risk, physical theft/robbery/snatching, women safety harassment, financial cyber fraud loss, hazardous arterial pothole, doctor absent in hospital emergency ward, severe flooding/building crack.
+   - MEDIUM (72h SLA): Standard ongoing civic disruption without immediate physical danger (multi-day garbage accumulation, regular water outage, broken park bench, streetlight cluster out, administrative service delay).
+   - LOW (120h-168h SLA): Minor localized inconvenience, single occurrence (missed pickup once, single bulb out with no safety danger, minor surface crack, explicitly stated "no danger/threat").
+3. Provide clear, concise factual JUSTIFICATIONS for both Department selection and Priority level.
+
+CANONICAL 30 DEPARTMENTS (choose exact string):
+${CANONICAL_30_DEPARTMENTS.map((d, i) => `${i + 1}. "${d}"`).join('\n')}
+
+Respond strictly with valid JSON matching:
+{
+  "department": "<exact canonical department name>",
+  "subcategory": "<specific concise civic subcategory>",
+  "secondary_departments": ["<optional 0-2 supporting canonical departments>"],
+  "department_confidence": <float 0.72 to 0.99>,
+  "priority": "<LOW | MEDIUM | HIGH | CRITICAL>",
+  "priority_confidence": <float 0.75 to 0.99>,
+  "is_emergency": <boolean>,
+  "incident_type": "<2-5 word incident type>",
+  "department_justification": "<1-2 concise sentences explaining why this complaint falls under this department>",
+  "priority_justification": "<1-2 concise sentences explaining why this priority and SLA apply given hazard, sensitivity, and impact>",
+  "risk_factors": ["<1-4 concise factual risk/impact bullets>"],
+  "possible_causes": ["<1-2 realistic probable causes>"],
+  "recommended_actions": ["<1-3 actionable official field steps>"]
+}`;
+
+    const userPrompt = `Complaint Text: "${cleanText}"
+Context:
+- Zone / Location Sensitivity: ${location_type || 'Residential'}
+- Ward / Area: ${ward || 'Not specified'}
+- Estimated Citizens Affected: ${affected_count || 50}
+- Reported Severity Hint: ${severity || 'Medium'}
+- Manual Emergency Flag: ${Boolean(is_emergency)}
+${mlCategory ? `- Preliminary ML Model Output: Department="${mlCategory}" (conf=${mlConfidence ?? 'N/A'}), Subcategory="${mlSubcategory || 'N/A'}", Priority="${mlPriority || 'N/A'}"` : '- Preliminary ML Output: Not confident / untrained phrasing'}
+
+Evaluate carefully and return the JSON object.`;
+
+    const tryProviders = [];
+    if (process.env.GEMINI_API_KEY) tryProviders.push({ provider: 'gemini', apiKey: process.env.GEMINI_API_KEY });
+    if (process.env.GROQ_API_KEY) tryProviders.push({ provider: 'groq', apiKey: process.env.GROQ_API_KEY });
+    if (process.env.OPENROUTER_API_KEY) tryProviders.push({ provider: 'openrouter', apiKey: process.env.OPENROUTER_API_KEY });
+
+    for (const cfg of tryProviders) {
+      try {
+        let raw = null;
+        let engineLabel = '';
+
+        if (cfg.provider === 'gemini') {
+          const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${this.defaultGeminiModel}:generateContent?key=${cfg.apiKey}`;
+          const resp = await axios.post(
+            geminiUrl,
+            {
+              contents: [{ parts: [{ text: `${systemPrompt}\n\n${userPrompt}` }] }],
+              generationConfig: { responseMimeType: 'application/json', temperature: 0.1 }
+            },
+            { timeout: 6000 }
+          );
+          raw = resp.data?.candidates?.[0]?.content?.parts?.[0]?.text;
+          engineLabel = `Gemini (${this.defaultGeminiModel})`;
+        } else {
+          const endpoint = cfg.provider === 'openrouter'
+            ? 'https://openrouter.ai/api/v1/chat/completions'
+            : 'https://api.groq.com/openai/v1/chat/completions';
+          const modelId = cfg.provider === 'openrouter' ? this.defaultOpenRouterModel : this.defaultGroqModel;
+          const resp = await axios.post(
+            endpoint,
+            {
+              model: modelId,
+              messages: [
+                { role: 'system', content: systemPrompt },
+                { role: 'user', content: userPrompt }
+              ],
+              temperature: 0.1,
+              max_tokens: 700,
+              response_format: { type: 'json_object' }
+            },
+            {
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${cfg.apiKey}`
+              },
+              timeout: 4500
+            }
+          );
+          raw = resp.data?.choices?.[0]?.message?.content;
+          engineLabel = cfg.provider === 'openrouter' ? `OpenRouter (${modelId})` : `Groq (${modelId})`;
+        }
+
+        if (!raw) continue;
+        const cleanJson = raw.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '');
+        const match = cleanJson.match(/\{[\s\S]*\}/);
+        const parsed = JSON.parse(match ? match[0] : cleanJson);
+        if (!parsed || !parsed.department) continue;
+
+        const normDept = this.normalizeCanonicalDepartment(parsed.department);
+        const rawPrio = String(parsed.priority || 'MEDIUM').toUpperCase();
+        const normPrio = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'].includes(rawPrio) ? rawPrio : 'MEDIUM';
+        const normSecondary = Array.isArray(parsed.secondary_departments)
+          ? parsed.secondary_departments
+              .map(d => this.normalizeCanonicalDepartment(d))
+              .filter(d => d && d !== normDept && d !== 'Public Grievance / General Administration')
+              .slice(0, 2)
+          : [];
+
+        return {
+          department: normDept,
+          subcategory: parsed.subcategory || 'General Issue',
+          secondary_departments: normSecondary,
+          department_confidence: Math.min(0.99, Math.max(0.75, Number(parsed.department_confidence) || 0.91)),
+          priority: normPrio,
+          priority_confidence: Math.min(0.99, Math.max(0.75, Number(parsed.priority_confidence) || 0.90)),
+          is_emergency: Boolean(parsed.is_emergency || normPrio === 'CRITICAL'),
+          incident_type: parsed.incident_type || 'Civic Incident',
+          department_justification: parsed.department_justification || `Routed to ${normDept} based on AI contextual analysis.`,
+          priority_justification: parsed.priority_justification || `Priority evaluated as ${normPrio} based on safety risk and citizen impact.`,
+          risk_factors: Array.isArray(parsed.risk_factors) && parsed.risk_factors.length > 0 ? parsed.risk_factors : [`AI Assessed Priority: ${normPrio}`],
+          possible_causes: Array.isArray(parsed.possible_causes) && parsed.possible_causes.length > 0 ? parsed.possible_causes : [],
+          recommended_actions: Array.isArray(parsed.recommended_actions) && parsed.recommended_actions.length > 0 ? parsed.recommended_actions : [],
+          engine: engineLabel
+        };
+      } catch (err) {
+        console.warn(`[AIAssistantService] ${cfg.provider} classifier failed:`, err.message);
+        continue;
+      }
+    }
+
+    return null;
   }
 }
 

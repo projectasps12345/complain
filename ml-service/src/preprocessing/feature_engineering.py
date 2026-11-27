@@ -40,7 +40,7 @@ def extract_safety_features(text: str) -> Dict[str, int]:
     if not has_neg:
         if (
             is_active_now or
-            bool(re.search(r'\b(immediate danger|grave danger|critical danger|lethal peril|mortal peril)\b', t))
+            bool(re.search(r'\b(immediate danger|grave danger|critical danger|lethal peril|mortal peril|live\s+(?:electrical\s+)?wire|snapped\s+wire|sparking\s+(?:wire|pole|transformer))\b', t))
         ):
             imm_danger = 1
             
@@ -48,13 +48,13 @@ def extract_safety_features(text: str) -> Dict[str, int]:
     life_threat = 0
     if not has_neg:
         if (
-            bool(re.search(r'\b(electrocuted|electrocution|life[- ]threatening|drowning|suffocating|bloodshed|fatal|kill|dying)\b', t))
+            bool(re.search(r'\b(electrocuted|electrocution|life[- ]threatening|drowning|suffocating|bloodshed|fatal|kill|dying|live\s+(?:electrical\s+)?wire)\b', t))
         ):
             life_threat = 1
             
     # 3. Electrical hazard
     elec_hazard = 1 if bool(
-        re.search(r'\b(live.*wire|sparking|electric shock|high voltage|11kv|transformer blast|electrocuted|electrocution|overhead wire snapped)\b', t)
+        re.search(r'\b(live.*wire|snapped\s+wire|sparking|electric shock|high voltage|11kv|transformer blast|electrocuted|electrocution|overhead wire snapped)\b', t)
     ) else 0
 
     # 4. Violence detected
@@ -64,7 +64,7 @@ def extract_safety_features(text: str) -> Dict[str, int]:
 
     # 5. Fire detected
     fire = 1 if bool(
-        re.search(r'\b(fire|blaze|ablaze|burning|flames|smoke|cylinder blast|explosion|gas leak)\b', t)
+        re.search(r'\b(fire|blaze|ablaze|flames|cylinder blast|explosion|gas leak|building\s+on\s+fire|fire\s+outbreak|short\s+circuit\s+fire|burning\s+(?:building|house|shop|market|vehicle))\b', t)
     ) else 0
 
     # 6. Child safety
@@ -84,12 +84,12 @@ def extract_safety_features(text: str) -> Dict[str, int]:
 
     # 9. Stolen / Crime
     crime = 1 if bool(
-        re.search(r'\b(stole|stolen|theft|burglary|robbery|snatching|thieves|thief|break-in|extortion)\b', t)
+        re.search(r'\b(stole|stolen|theft|burglary|robbery|robbed|snatching|snatched|pickpocket|mugging|thieves|thief|break-in|extortion)\b', t)
     ) else 0
 
     # 10. Major health risk
     health = 1 if bool(
-        re.search(r'\b(large pile of waste|health risk|severe health|stench|carcass|epidemic|cholera|diarrhea|toxic|rotting)\b', t)
+        re.search(r'\b(large pile of waste|health risk|severe health|stench|carcass|epidemic|cholera|diarrhea|toxic|rotting|emergency ward|doctor absent|doctors absent|no doctor|medical negligence|icu bed|oxygen shortage)\b', t)
     ) else 0
 
     # 11. Accident risk

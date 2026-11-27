@@ -9,7 +9,7 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.metrics import classification_report, confusion_matrix, mean_absolute_error, r2_score
-from sklearn.pipeline import Pipeline
+from sklearn.pipeline import Pipeline, FeatureUnion
 from sklearn.compose import ColumnTransformer
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
@@ -26,11 +26,69 @@ sys.path.append(os.path.abspath(os.path.join(current_dir, "../..")))
 from src.preprocessing.text_cleaner import clean_text
 from src.preprocessing.feature_engineering import (
     build_structured_features,
-    calculate_safety_score
+    calculate_safety_score,
+    extract_safety_features,
+    check_has_negation
 )
+from src.prediction.taxonomy_constants import DEPARTMENT_NAME_NORMALIZATION
+
+CURATED_REALWORLD_SAMPLES = [
+    # Police & Law Enforcement (natural theft/snatching/assault phrasing + realistic LOW/HIGH/CRITICAL)
+    ("Someone snatched my phone near bus stand last evening", "Police & Law Enforcement", "Snatching / Street Robbery", "HIGH", "High", "Market", 25, 2.0),
+    ("Pickpocket stole my wallet and mobile inside crowded station area", "Police & Law Enforcement", "Theft / Burglary", "HIGH", "High", "Public Transit", 10, 2.0),
+    ("Two miscreants on a bike snatched gold chain near market crossing", "Police & Law Enforcement", "Snatching / Street Robbery", "HIGH", "High", "Market", 15, 1.5),
+    ("Parked motorcycle was stolen from outside residential apartment gate", "Police & Law Enforcement", "Vehicle Theft", "HIGH", "High", "Residential", 5, 2.5),
+    ("Noise disturbance by drunk group late night outside colony, no immediate danger", "Police & Law Enforcement", "Public Nuisance / Trespass", "LOW", "Low", "Residential", 20, 3.0),
+    # Electricity & Power (sparking live wires, snapped lines vs minor outage)
+    ("Street light pole is sparking and live electrical wire fell on wet road near school gate", "Electricity & Power", "Open Live Wire / Sparking Hazard", "CRITICAL", "Critical", "School", 250, 0.5),
+    ("High voltage overhead power cable snapped and is hanging dangerously over footpath", "Electricity & Power", "Open Live Wire / Sparking Hazard", "CRITICAL", "Critical", "Residential", 150, 0.5),
+    ("Electricity transformer sparking loudly near market stall with burning insulation smell", "Electricity & Power", "Transformer Sparking / Failure", "CRITICAL", "Critical", "Market", 300, 0.5),
+    ("Low voltage fluctuation in residential block for two days, no sparking or threat", "Electricity & Power", "Voltage Fluctuation", "LOW", "Low", "Residential", 40, 2.0),
+    # Street Lighting & Electrical (minor bulb out vs dark corridor)
+    ("One streetlight bulb has been out on quiet residential lane, no immediate danger", "Street Lighting & Electrical", "Dark Street & Defective LED Streetlights", "LOW", "Low", "Residential", 15, 2.0),
+    ("Single LED streetlamp flickering outside colony park gate, minor visibility issue", "Street Lighting & Electrical", "Dark Street & Defective LED Streetlights", "LOW", "Low", "Residential", 20, 2.0),
+    # Environment & Pollution (plastic burning, industrial smoke & emissions)
+    ("My neighbour is burning plastic waste next to our apartment building causing suffocating smoke", "Environment & Pollution", "Toxic Smoke / Illegal Waste Burning", "HIGH", "High", "Residential", 80, 1.5),
+    ("Industrial smoke and black emissions from nearby factory chimney polluting residential air", "Environment & Pollution", "Industrial Air / Smoke Pollution", "HIGH", "High", "Residential", 250, 2.0),
+    ("Factory discharging toxic chemical effluent and foul smoke into canal", "Environment & Pollution", "Chemical Effluent & Water Pollution", "HIGH", "High", "Residential", 200, 2.0),
+    # Health & Hospitals (emergency ward doctor absence)
+    ("Hospital emergency ward doctor absent for 3 hours while critical patients wait", "Health & Hospitals", "Medical Staff / Doctor Absenteeism", "HIGH", "High", "Hospital", 120, 1.0),
+    ("Emergency ward has no on-duty doctor tonight and patients are waiting without care", "Health & Hospitals", "Emergency Ward Shortage & Delay", "CRITICAL", "Critical", "Hospital", 200, 0.5),
+    ("Minor waiting queue delay at outpatient registration counter, no immediate threat", "Health & Hospitals", "Hospital Administration Delay", "LOW", "Low", "Hospital", 30, 3.0),
+    # Traffic & Road Safety
+    ("Car and truck head-on collision on NH12 highway blocking traffic lanes", "Traffic & Road Safety", "Road Traffic Accident / Vehicular Collision", "CRITICAL", "Critical", "Highway", 300, 0.5),
+    ("Traffic signal red light faulty at busy junction creating congestion", "Traffic & Road Safety", "Traffic Signal Malfunction", "HIGH", "High", "Highway", 400, 1.0),
+    # Solid Waste / Water / Roads LOW vs HIGH calibration
+    ("Garbage pickup truck missed our side lane once this morning, no danger or foul smell", "Solid Waste Management", "Missed Door-to-Door Waste Collection", "LOW", "Low", "Residential", 20, 1.5),
+    ("Slow tap water trickle in top floor apartments today, minor inconvenience no contamination", "Water Supply", "Low Pressure / Intermittent Supply", "LOW", "Low", "Residential", 25, 2.0),
+    ("Small hairline surface crack on side footpath pavement, pedestrians safe no immediate danger", "Roads & Public Works", "Damaged Footpath / Paver Blocks", "LOW", "Low", "Residential", 15, 4.0),
+]
+
+def _infer_priority_fields(text: str, category: str):
+    t = (text or "").lower()
+    feats = extract_safety_features(t)
+    has_neg = check_has_negation(t)
+    if not has_neg and (
+        feats["immediate_danger"] or feats["life_threat"] or feats["fire_detected"] or feats["electrical_hazard"]
+        or ("accident" in t and any(h in t for h in ["nh12", "nh34", "highway", "collision", "crash", "overturned"]))
+    ):
+        return "CRITICAL", "Critical", "Highway" if "highway" in t else "Residential", 200, 1.0
+    if feats["violence_detected"] or feats["accident_risk"] or feats["women_safety_risk"] or feats["child_safety_risk"] or feats["major_health_risk"] or feats["cyber_fraud"] or feats["crime_detected"]:
+        return "HIGH", "High", "Market" if "market" in t else "Residential", 80, 2.0
+    if has_neg or any(w in t for w in ["minor", "missed once", "one streetlight", "small leak", "delay in"]):
+        return "LOW", "Low", "Residential", 25, 3.5
+    return "MEDIUM", "Medium", "Residential", 50, 2.5
+
+def _build_text_union(max_word=15000, max_char=15000):
+    return FeatureUnion([
+        ('word', TfidfVectorizer(ngram_range=(1, 2), token_pattern=r'(?u)\b\w+\b', max_features=max_word, sublinear_tf=True)),
+        ('char', TfidfVectorizer(analyzer='char_wb', ngram_range=(3, 5), max_features=max_char, sublinear_tf=True)),
+    ])
 
 def train_all_models():
     data_path = os.path.join(current_dir, "../../data/civic_complaints_dataset.csv")
+    v2_path = os.path.join(current_dir, "../../data/training_dataset_v2.csv")
+    eval_path = os.path.join(current_dir, "../../data/evaluation_test_set.csv")
     models_dir = os.path.join(current_dir, "../../models")
     os.makedirs(models_dir, exist_ok=True)
     
@@ -39,7 +97,58 @@ def train_all_models():
         from data.generate_dataset import generate_complaints
         df = generate_complaints(5000)
         df.to_csv(data_path, index=False, encoding='utf-8')
-    df = pd.read_csv(data_path, encoding='utf-8')
+    df_main = pd.read_csv(data_path, encoding='utf-8')
+
+    # Exclude held-out evaluation texts from training data
+    eval_texts = set()
+    eval_df = None
+    if os.path.exists(eval_path):
+        eval_df = pd.read_csv(eval_path, encoding='utf-8')
+        eval_texts = set(eval_df['complaint_text'].fillna('').str.strip().str.lower())
+
+    extra_rows = []
+    if os.path.exists(v2_path):
+        df_v2 = pd.read_csv(v2_path, encoding='utf-8')
+        df_v2 = df_v2[df_v2['split'].fillna('train') == 'train']
+        for _, row in df_v2.iterrows():
+            txt = str(row.get('complaint_text', '')).strip()
+            if not txt or txt.lower() in eval_texts:
+                continue
+            cat = DEPARTMENT_NAME_NORMALIZATION.get(str(row.get('expected_category', '')), str(row.get('expected_category', '')))
+            sub = str(row.get('subcategory', 'General Issue')).strip()
+            prio, sev, loc_type, aff, rdays = _infer_priority_fields(txt, cat)
+            extra_rows.append({
+                'complaint_text': txt,
+                'category': cat,
+                'subcategory': sub,
+                'priority': prio,
+                'severity': sev,
+                'location_type': loc_type,
+                'affected_citizens': aff,
+                'duration_days': 2,
+                'resolution_days': rdays,
+                'ward': 'Ward 1'
+            })
+
+    # Repeat curated edge/natural samples mildly (3x) so statistical classifier learns them alongside 18k rows
+    for _ in range(3):
+        for txt, cat, sub, prio, sev, loc_type, aff, rdays in CURATED_REALWORLD_SAMPLES:
+            extra_rows.append({
+                'complaint_text': txt,
+                'category': cat,
+                'subcategory': sub,
+                'priority': prio,
+                'severity': sev,
+                'location_type': loc_type,
+                'affected_citizens': aff,
+                'duration_days': 2,
+                'resolution_days': rdays,
+                'ward': 'Ward 4'
+            })
+
+    df_extra = pd.DataFrame(extra_rows)
+    df = pd.concat([df_main, df_extra], ignore_index=True)
+    df['category'] = df['category'].map(lambda c: DEPARTMENT_NAME_NORMALIZATION.get(str(c), str(c)))
 
     # Normalize column names for backward compatibility
     if 'ward' not in df.columns and 'ward_or_gp' in df.columns:
@@ -92,8 +201,8 @@ def train_all_models():
     )
     
     cat_pipeline = Pipeline([
-        ('tfidf', TfidfVectorizer(ngram_range=(1, 2), token_pattern=r'(?u)\b\w+\b', max_features=15000, sublinear_tf=True)),
-        ('clf', LogisticRegression(C=3.0, max_iter=1000, random_state=42))
+        ('tfidf', _build_text_union(10000, 6000)),
+        ('clf', LogisticRegression(C=3.0, max_iter=300, tol=1e-3, random_state=42))
     ])
     
     cat_pipeline.fit(X_train, y_train)
@@ -168,14 +277,16 @@ def train_all_models():
     # -------------------------------------------------------------
     if 'subcategory' in df.columns:
         print("\n--- 2. Training Subcategory Prediction Model ---")
-        y_sub = df['subcategory']
+        y_sub_raw = df['subcategory'].fillna('General Issue').astype(str)
+        sub_counts = y_sub_raw.value_counts()
+        strat_sub = y_sub_raw if (sub_counts.min() >= 2) else None
         X_sub_train, X_sub_test, y_sub_train, y_sub_test = train_test_split(
-            X_cat, y_sub, test_size=0.2, random_state=42, stratify=y_sub
+            X_cat, y_sub_raw, test_size=0.2, random_state=42, stratify=strat_sub
         )
         
         sub_pipeline = Pipeline([
-            ('tfidf', TfidfVectorizer(ngram_range=(1, 2), token_pattern=r'(?u)\b\w+\b', max_features=15000, sublinear_tf=True)),
-            ('clf', LogisticRegression(C=2.5, max_iter=1000, random_state=42))
+            ('tfidf', TfidfVectorizer(ngram_range=(1, 2), token_pattern=r'(?u)\b\w+\b', max_features=10000, sublinear_tf=True)),
+            ('clf', LogisticRegression(C=2.5, max_iter=300, tol=1e-3, random_state=42))
         ])
         sub_pipeline.fit(X_sub_train, y_sub_train)
         y_sub_pred = sub_pipeline.predict(X_sub_test)
@@ -229,7 +340,7 @@ def train_all_models():
     
     priority_pipeline = Pipeline([
         ('preprocessor', preprocessor),
-        ('clf', LogisticRegression(C=2.5, class_weight='balanced', max_iter=1500, random_state=42))
+        ('clf', LogisticRegression(C=2.5, class_weight='balanced', max_iter=500, tol=1e-3, random_state=42))
     ])
     
     priority_pipeline.fit(X_p_train, y_p_train)
@@ -304,7 +415,7 @@ def train_all_models():
     
     res_pipeline = Pipeline([
         ('preprocessor', res_preprocessor),
-        ('regressor', RandomForestRegressor(n_estimators=100, max_depth=12, random_state=42, n_jobs=-1))
+        ('regressor', RandomForestRegressor(n_estimators=80, max_depth=12, random_state=42, n_jobs=1))
     ])
     
     res_pipeline.fit(X_r_train, y_r_train)
@@ -321,6 +432,21 @@ def train_all_models():
         "algorithm": "RandomForestRegressor"
     }
     
+    # -------------------------------------------------------------
+    # 6. HELD-OUT GENERALIZATION BENCHMARK (evaluation_test_set.csv)
+    # -------------------------------------------------------------
+    if eval_df is not None and len(eval_df) > 0:
+        X_eval = eval_df['complaint_text'].fillna('').apply(clean_text)
+        y_eval = eval_df['expected_category'].map(lambda c: DEPARTMENT_NAME_NORMALIZATION.get(str(c), str(c)))
+        y_eval_pred = cat_pipeline.predict(X_eval)
+        eval_report = classification_report(y_eval, y_eval_pred, output_dict=True, zero_division=0)
+        print(f"\nHeld-out Evaluation Set ({len(eval_df)} unseen samples) Accuracy: {eval_report['accuracy'] * 100:.2f}% | Macro F1: {eval_report['macro avg']['f1-score'] * 100:.2f}%")
+        metrics["heldout_evaluation"] = {
+            "samples": int(len(eval_df)),
+            "accuracy": round(eval_report['accuracy'] * 100, 2),
+            "macro_f1": round(eval_report['macro avg']['f1-score'] * 100, 2)
+        }
+
     # Save overall metrics for Admin ML Inspector & Viva reporting
     metrics_path = os.path.join(models_dir, "model_metrics.json")
     with open(metrics_path, "w", encoding='utf-8') as f:

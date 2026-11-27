@@ -98,7 +98,10 @@ app.get('/api/ml/taxonomy', async (req, res) => {
 
 app.post('/api/ml/analyze', async (req, res) => {
   try {
-    const result = await mlClient.predictAll(req.body);
+    const result = await mlClient.predictAll({
+      ...req.body,
+      force_ai_reasoning: req.body?.force_ai_reasoning !== false
+    });
     res.json(result);
   } catch (e) {
     res.status(500).json({ error: 'ML analysis failed' });

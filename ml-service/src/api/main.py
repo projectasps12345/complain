@@ -178,7 +178,7 @@ def predict_all(req: AllInOneRequest):
     priority prediction, duplicate check, and resolution time estimation in a single call.
     """
     # 1. Category & Subcategory Prediction
-    cat_res = category_predictor.predict(req.text)
+    cat_res = category_predictor.predict(req.text, getattr(req, 'title', None))
     primary_dept = cat_res.get("primaryDepartment") or cat_res.get("department") or "CLASSIFICATION_UNCERTAIN"
     subcategory = cat_res.get("subcategory", "General Grievance")
     secondary_depts = cat_res.get("secondaryDepartments", [])

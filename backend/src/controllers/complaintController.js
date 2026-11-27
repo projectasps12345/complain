@@ -14,7 +14,24 @@ class ComplaintController {
    */
   async previewML(req, res) {
     try {
-      const { text, latitude, longitude, severity, location_type, ward, affected_count } = req.body;
+      const {
+        text,
+        title,
+        latitude,
+        longitude,
+        severity,
+        location_type,
+        ward,
+        affected_count,
+        is_emergency,
+        force_ai_reasoning,
+        visual_severity,
+        visual_category,
+        visual_label,
+        evidence_consistency,
+        spam_score,
+        fraud_risk_level
+      } = req.body;
       if (!text || text.trim().length < 5) {
         return res.json({
           preview: null,
@@ -25,16 +42,76 @@ class ComplaintController {
       // Fetch active complaints for spatial duplicate comparison
       const activeComplaints = db.prepare('SELECT * FROM complaints WHERE status NOT IN (?, ?)').all('Resolved', 'Rejected');
 
+      const combinedText = title ? `${title.trim()} — ${text.trim()}` : text.trim();
       const mlResult = await mlClient.predictAll({
-        text,
+        text: combinedText,
+        title: title || '',
         latitude: Number(latitude) || 22.9750,
         longitude: Number(longitude) || 88.4340,
         severity: severity || 'Medium',
         location_type: location_type || 'Residential',
         ward: ward || '',
         affected_count: Number(affected_count) || 50,
+        is_emergency: Boolean(is_emergency),
+        force_ai_reasoning: Boolean(force_ai_reasoning),
         existing_complaints: activeComplaints
       });
+
+      // If visual evidence is available during live preview, fuse text ML + Vision AI
+      if (visual_severity || visual_category || visual_label) {
+        const textCat = mlResult.summary?.primaryDepartment || mlResult.category_prediction?.category || 'CLASSIFICATION_UNCERTAIN';
+        const effectiveVisSev = typeof visual_severity === 'object' ? (visual_severity?.level || 'MODERATE') : visual_severity;
+
+        if (
+          (textCat === 'CLASSIFICATION_UNCERTAIN' || (mlResult.summary?.departmentConfidence || 0) < 0.55) &&
+          visual_category &&
+          visual_category !== 'UNKNOWN' &&
+          visual_category !== 'INSUFFICIENT_VISUAL_EVIDENCE'
+        ) {
+          mlResult.summary.primaryDepartment = visual_category;
+          mlResult.summary.category = visual_category;
+          mlResult.summary.department = visual_category;
+          mlResult.summary.requiresHumanReview = false;
+          mlResult.summary.reason = `Classified via multimodal Vision AI + NLP pipeline (${visual_category}).`;
+          if (mlResult.category_prediction) {
+            mlResult.category_prediction.category = visual_category;
+            mlResult.category_prediction.department = visual_category;
+          }
+        }
+
+        const fused = await mlClient.fuseMultimodalPriority({
+          text_priority: mlResult.priority_prediction?.priority || 'MEDIUM',
+          text_category: mlResult.summary?.primaryDepartment || textCat,
+          text_subcategory: mlResult.summary?.subcategory || 'General Issue',
+          visual_severity: effectiveVisSev,
+          visual_label: visual_label,
+          visual_category: visual_category,
+          location_type: location_type || 'Residential',
+          affected_count: Number(affected_count) || 50,
+          is_emergency: Boolean(is_emergency || mlResult.summary?.is_emergency),
+          evidence_consistency: evidence_consistency || 'MATCH',
+          spam_score,
+          fraud_risk_level
+        });
+
+        if (fused?.final_priority) {
+          mlResult.multimodal_fusion = fused;
+          mlResult.priority_prediction = {
+            ...mlResult.priority_prediction,
+            priority: fused.final_priority,
+            sla_hours: fused.sla_hours || mlResult.priority_prediction?.sla_hours,
+            risk_factors: fused.risk_factors?.length ? fused.risk_factors : mlResult.priority_prediction?.risk_factors,
+            decision_reason: fused.decision_reason
+          };
+          if (mlResult.summary) {
+            mlResult.summary.priority = fused.final_priority;
+            mlResult.summary.sla_hours = fused.sla_hours || mlResult.summary.sla_hours;
+            if (fused.mismatch_warning) {
+              mlResult.summary.requiresHumanReview = true;
+            }
+          }
+        }
+      }
 
       res.json({ preview: mlResult });
     } catch (err) {
@@ -150,6 +227,7 @@ class ComplaintController {
       };
 
       const mlRes = await mlClient.predictAll({
+        title: title || '',
         text: `${title || ''} ${description}`,
         latitude: lat,
         longitude: lng,
@@ -157,6 +235,8 @@ class ComplaintController {
         location_type: location_type || 'Residential',
         ward: ward || gram_panchayat || (municipality ? `${municipality} Zone` : (district ? `${district} Sector` : '')),
         affected_count: Number(affected_count) || 50,
+        is_emergency: Boolean(manualEmergency),
+        force_ai_reasoning: true,
         existing_complaints: activeComplaints
       });
 
@@ -171,12 +251,10 @@ class ComplaintController {
       const isCrimeDetected = mlRes.summary.is_crime || ['Police & Law Enforcement', 'Cyber Crime', 'Women & Child Safety'].includes(predictedCategory);
       const isEmergencyDetected = Boolean(manualEmergency || mlRes.summary.is_emergency);
 
+      const isManualCategory = Boolean(manualCategory && manualCategory !== 'AI Auto Detect' && manualCategory !== 'Auto-Detect with AI');
       // Category & Subcategory: Use manual choice if selected, otherwise ML prediction
-      const finalCategory = (manualCategory && manualCategory !== 'AI Auto Detect' && manualCategory !== 'Auto-Detect with AI')
-        ? manualCategory
-        : predictedCategory;
-
-      const finalSubcategory = (manualSubcategory && manualSubcategory !== 'All' && manualSubcategory !== 'General')
+      let finalCategory = isManualCategory ? manualCategory : predictedCategory;
+      let finalSubcategory = (manualSubcategory && manualSubcategory !== 'All' && manualSubcategory !== 'General' && manualSubcategory !== 'Auto-Infer with AI')
         ? manualSubcategory
         : predictedSubcategory;
 
@@ -193,8 +271,8 @@ class ComplaintController {
       const dupSim = mlRes.duplicate_detection.max_similarity || 0;
 
       // 3. Department & Officer Auto-Assignment with Location Jurisdiction
-      const departmentId = assignmentService.getDepartmentForCategory(finalCategory, locationContext);
-      const officerId = assignmentService.findBestOfficer(departmentId, locationContext);
+      let departmentId = assignmentService.getDepartmentForCategory(finalCategory, locationContext);
+      let officerId = assignmentService.findBestOfficer(departmentId, locationContext);
 
       // Tracking ID: CMP-{Year}-{Random 5 digits}
       const trackingId = `CMP-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`;
@@ -312,21 +390,69 @@ class ComplaintController {
         ? clientDirectObservations
         : (primaryVisualAnalysis?.evidence?.direct_observations || primaryVisualAnalysis?.direct_observations || (Array.isArray(primaryVisualAnalysis?.visual_findings) ? primaryVisualAnalysis.visual_findings.map(f => typeof f === 'object' ? f.observation : f) : []));
 
+      const visualCategory = primaryVisualAnalysis?.category_prediction?.department ||
+        primaryVisualAnalysis?.incident?.visual_category ||
+        primaryVisualAnalysis?.predicted_category ||
+        null;
+      const visualSubcategory = primaryVisualAnalysis?.category_prediction?.subcategory ||
+        primaryVisualAnalysis?.incident?.visual_subcategory ||
+        primaryVisualAnalysis?.predicted_subcategory ||
+        null;
+      const visualConfidence = Number(
+        primaryVisualAnalysis?.category_prediction?.confidence ??
+        primaryVisualAnalysis?.incident?.category_confidence ??
+        primaryVisualAnalysis?.confidence ??
+        0
+      );
+      const visualSeverityRaw = primaryVisualAnalysis?.visual_severity;
+      const visualSeverityLevel = (
+        typeof visualSeverityRaw === 'object' ? visualSeverityRaw?.level : visualSeverityRaw
+      ) || primaryVisualAnalysis?.visual_severity_level || null;
+      const visualLabel = primaryVisualAnalysis?.detected_incident ||
+        primaryVisualAnalysis?.incident?.detected_incident ||
+        primaryVisualAnalysis?.detected_label ||
+        primaryVisualAnalysis?.detected_objects?.[0]?.label ||
+        null;
+
+      // If citizen chose AI Auto Detect and text ML was uncertain/low-confidence, promote confident Vision AI classification
+      let resolvedReason = classificationReason;
+      if (
+        !isManualCategory &&
+        (finalCategory === 'CLASSIFICATION_UNCERTAIN' || (mlConfidence !== null && mlConfidence < 0.55)) &&
+        visualCategory &&
+        !['UNKNOWN', 'INSUFFICIENT_VISUAL_EVIDENCE', 'Unclassified'].includes(visualCategory) &&
+        visualConfidence >= 0.70
+      ) {
+        finalCategory = visualCategory;
+        if (visualSubcategory && visualSubcategory !== 'General') {
+          finalSubcategory = visualSubcategory;
+        }
+        resolvedReason = `Classified via multimodal Vision AI & ML pipeline (${visualCategory}).`;
+        departmentId = assignmentService.getDepartmentForCategory(finalCategory, locationContext);
+        officerId = assignmentService.findBestOfficer(departmentId, locationContext);
+      }
+
       // Fuse Text + Vision + Location + Density
       const multimodalResult = await mlClient.fuseMultimodalPriority({
         text_priority: predictedPriority,
         text_category: finalCategory,
         text_subcategory: finalSubcategory,
-        visual_severity: primaryVisualAnalysis?.visual_severity,
-        visual_label: primaryVisualAnalysis?.detected_label,
+        visual_severity: visualSeverityLevel,
+        visual_label: visualLabel,
+        visual_category: visualCategory,
         location_type: location_type || 'Residential',
         affected_count: Number(affected_count) || 50,
-        is_emergency: isEmergencyDetected,
-        evidence_consistency: primaryVisualAnalysis?.evidence_consistency || 'MATCH'
+        is_emergency: isEmergencyDetected || (visualSeverityLevel && String(visualSeverityLevel).toUpperCase() === 'CRITICAL'),
+        evidence_consistency: primaryVisualAnalysis?.evidence_consistency || primaryVisualAnalysis?.evidence_match || 'MATCH',
+        spam_score: primaryVisualAnalysis?.spam_score,
+        fraud_risk_level: primaryVisualAnalysis?.fraud_risk_level,
+        fraud_indicators: primaryVisualAnalysis?.fraud_indicators,
+        clearance_tier: primaryVisualAnalysis?.clearance_tier
       });
 
       const finalPriority = multimodalResult.final_priority || predictedPriority;
-      const effectiveSlaHours = isEmergencyDetected ? 24 : (multimodalResult.sla_hours || slaHours);
+      const effectiveEmergency = Boolean(isEmergencyDetected || finalPriority === 'CRITICAL');
+      const effectiveSlaHours = effectiveEmergency ? 24 : (multimodalResult.sla_hours || slaHours);
       const slaDeadline = new Date(Date.now() + effectiveSlaHours * 60 * 60 * 1000).toISOString();
 
       let imageVerificationReport = null;
@@ -347,7 +473,7 @@ class ComplaintController {
         subcategory: finalSubcategory,
         priority: finalPriority,
         text_priority: predictedPriority,
-        visual_priority: primaryVisualAnalysis?.visual_severity || predictedPriority,
+        visual_priority: visualSeverityLevel || predictedPriority,
         final_priority: finalPriority,
         status: officerId ? 'Assigned' : 'Verified',
         department_id: departmentId,
@@ -410,15 +536,15 @@ class ComplaintController {
         requires_human_review: requiresHumanReview,
         incident_type: incidentType,
         cause_known: causeKnown,
-        classification_reason: classificationReason,
+        classification_reason: resolvedReason,
         original_predicted_department: predictedCategory,
         final_department: finalCategory,
         original_citizen_input: req.body.original_citizen_input || req.body.originalCitizenInput || description.trim(),
         structured_incident: req.body.structured_incident ? (typeof req.body.structured_incident === 'string' ? req.body.structured_incident : JSON.stringify(req.body.structured_incident)) : (mlRes.summary?.structured_incident ? JSON.stringify(mlRes.summary.structured_incident) : null),
-        was_overridden_by_citizen: Boolean(manualCategory && manualCategory !== predictedCategory && manualCategory !== 'AI Auto Detect' && manualCategory !== 'Auto-Detect with AI') ? 1 : 0,
+        was_overridden_by_citizen: Boolean(isManualCategory && manualCategory !== predictedCategory) ? 1 : 0,
         final_citizen_category: finalCategory,
-        is_emergency: isEmergencyDetected ? 1 : 0,
-        triage_status: isEmergencyDetected ? 'PENDING_OFFICER_TRIAGE' : null,
+        is_emergency: effectiveEmergency ? 1 : 0,
+        triage_status: effectiveEmergency ? 'PENDING_OFFICER_TRIAGE' : null,
         is_crime: isCrimeDetected ? 1 : 0,
         is_sensitive: isCrimeDetected ? 1 : 0,
         predicted_resolution_days: predictedDays,
