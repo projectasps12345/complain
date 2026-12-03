@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { MapContainer, Marker, Popup, Circle, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import { Eye, AlertTriangle, Clock, Search, Navigation, Layers, Flame, MapPin, Maximize2, Minimize2, Filter, Shield } from 'lucide-react';
-import { MapAutoInvalidate, FastTileLayer, MapLayerSwitcher, getSavedProviderId } from './MapConfig';
+import { MapAutoInvalidate, FastTileLayer, MapLayerSwitcher, getSavedProviderId, isResolvedExpiredForMap } from './MapConfig';
 import UserGpsMarker from './UserGpsMarker';
 
 delete L.Icon.Default.prototype._getIconUrl;
@@ -158,6 +158,7 @@ export default function ComplaintMap({ complaints = [], onSelectComplaint, cente
     const q = searchQuery.trim().toLowerCase();
     return complaints.filter(c => {
       if (!c.latitude || !c.longitude || Math.abs(c.latitude) < 0.1) return false;
+      if (isResolvedExpiredForMap(c)) return false;
       if (selectedCategory !== 'All' && c.category !== selectedCategory) return false;
       if (selectedPriority !== 'All' && c.priority !== selectedPriority) return false;
       if (selectedWard !== 'All' && c.ward !== selectedWard) return false;

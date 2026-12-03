@@ -774,7 +774,7 @@ export default function NewComplaint({ setCurrentRoute, setSelectedComplaintId }
                       }}>
                         {step.label}
                       </div>
-                      <div style={{
+                      <div className="step-desc" style={{
                         fontSize: '0.7rem',
                         color: 'var(--text-muted)',
                         whiteSpace: 'nowrap',
@@ -805,13 +805,13 @@ export default function NewComplaint({ setCurrentRoute, setSelectedComplaintId }
                   <div>
                     {/* Issue Title / Subject */}
                     <div className="form-group" style={{ marginBottom: '20px' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 10px', marginBottom: '8px' }}>
                         <label className="form-label" style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '7px', fontSize: '0.88rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-                          <FileText size={15} color="var(--accent-cyan)" />
+                          <FileText size={15} color="var(--accent-cyan)" style={{ flexShrink: 0 }} />
                           <span>Issue Title / Subject</span>
                           <span style={{ color: 'var(--accent-rose)', fontWeight: 700 }}>*</span>
                         </label>
-                        <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>Clear & concise summary</span>
+                        <span className="desktop-only" style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>Clear & concise summary</span>
                       </div>
                       <input
                         type="text"
@@ -843,13 +843,14 @@ export default function NewComplaint({ setCurrentRoute, setSelectedComplaintId }
                           <span>Incident Description</span>
                           <span style={{ color: 'var(--accent-rose)', fontWeight: 700 }}>*</span>
                         </label>
-                        <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                        <div className="step1-action-buttons" style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
                           <button
                             type="button"
                             onClick={() => setIsVoiceModalOpen(true)}
                             className="btn btn-secondary btn-sm"
                             style={{
-                              padding: '6px 13px',
+                              flex: '1 1 130px',
+                              padding: '7px 12px',
                               fontSize: '0.78rem',
                               borderRadius: '9px',
                               background: 'rgba(6, 182, 212, 0.12)',
@@ -857,13 +858,14 @@ export default function NewComplaint({ setCurrentRoute, setSelectedComplaintId }
                               color: 'var(--accent-cyan)',
                               display: 'inline-flex',
                               alignItems: 'center',
+                              justifyContent: 'center',
                               gap: '6px',
                               cursor: 'pointer',
                               transition: 'all 0.2s ease'
                             }}
                             title="Voice dictation in English"
                           >
-                            <Mic size={14} color="var(--accent-cyan)" />
+                            <Mic size={14} color="var(--accent-cyan)" style={{ flexShrink: 0 }} />
                             <span style={{ fontWeight: 600 }}>Speak (Voice)</span>
                           </button>
 
@@ -872,7 +874,8 @@ export default function NewComplaint({ setCurrentRoute, setSelectedComplaintId }
                             onClick={() => setIsAssistantModalOpen(true)}
                             className="btn btn-secondary btn-sm"
                             style={{
-                              padding: '6px 14px',
+                              flex: '1 1 150px',
+                              padding: '7px 12px',
                               fontSize: '0.78rem',
                               borderRadius: '9px',
                               background: 'rgba(168, 85, 247, 0.15)',
@@ -880,13 +883,14 @@ export default function NewComplaint({ setCurrentRoute, setSelectedComplaintId }
                               color: 'var(--accent-purple)',
                               display: 'inline-flex',
                               alignItems: 'center',
+                              justifyContent: 'center',
                               gap: '6px',
                               cursor: 'pointer',
                               transition: 'all 0.2s ease'
                             }}
                             title="Conversational AI triage assistant"
                           >
-                            <Sparkles size={14} color="var(--accent-purple)" />
+                            <Sparkles size={14} color="var(--accent-purple)" style={{ flexShrink: 0 }} />
                             <span style={{ fontWeight: 600 }}>AI Assistant Wizard</span>
                           </button>
                         </div>
@@ -917,8 +921,8 @@ export default function NewComplaint({ setCurrentRoute, setSelectedComplaintId }
                         fontSize: '0.74rem',
                         color: 'var(--text-muted)'
                       }}>
-                        <span style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--accent-purple)' }}>
-                          <BrainCircuit size={13} />
+                        <span style={{ display: 'flex', alignItems: 'flex-start', gap: '6px', color: 'var(--accent-purple)', lineHeight: 1.4 }}>
+                          <BrainCircuit size={14} style={{ flexShrink: 0, marginTop: '2px' }} />
                           <span>AI auto-detects department, computes SLA, and detects urgency in real time.</span>
                         </span>
                         <span>{description.trim().length > 0 ? `${description.trim().length} characters` : ''}</span>

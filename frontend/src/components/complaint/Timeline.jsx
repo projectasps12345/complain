@@ -137,9 +137,12 @@ export default function Timeline({ history = [], currentStatus = 'Submitted' }) 
             </div>
           ) : (
             history.map((item, index) => {
-              const notesStr = typeof item.notes === 'string' 
+              const rawNotesStr = typeof item.notes === 'string' 
                 ? item.notes 
                 : (item.notes !== null && item.notes !== undefined ? String(item.notes) : '');
+              const notesStr = rawNotesStr
+                .replace(/,\s*Visual:\s*\[object Object\]/gi, '')
+                .replace(/\(Text:\s*([A-Z]+)\s*\)/gi, '(Text: $1)');
               const statusStr = typeof item.status === 'string' ? item.status : (item.status ? String(item.status) : 'Status Updated');
               const isEscalation = notesStr.includes('SLA Violation') || notesStr.includes('Escalated') || statusStr.includes('Escalated');
 
@@ -160,16 +163,17 @@ export default function Timeline({ history = [], currentStatus = 'Submitted' }) 
 
               return (
                 <div 
-                  key={index} 
+                  key={index}
+                  className="timeline-audit-card"
                   style={{
-                    padding: '12px 16px',
+                    padding: '12px 14px',
                     borderRadius: 'var(--radius-sm)',
                     background: isEscalation ? 'var(--color-danger-subtle)' : 'var(--bg-surface-elevated)',
                     border: '1px solid',
                     borderColor: isEscalation ? 'rgba(220, 38, 38, 0.3)' : 'var(--border-subtle)',
                     display: 'flex',
                     alignItems: 'flex-start',
-                    gap: '12px'
+                    gap: '10px'
                   }}
                 >
                   <div style={{ marginTop: '2px', flexShrink: 0 }}>
@@ -183,20 +187,20 @@ export default function Timeline({ history = [], currentStatus = 'Submitted' }) 
                   </div>
 
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px' }}>
-                      <span style={{ fontSize: '0.84rem', fontWeight: 700, color: isEscalation ? 'var(--color-danger)' : 'var(--text-primary)' }}>
+                    <div className="timeline-audit-header" style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 10px' }}>
+                      <span style={{ fontSize: '0.84rem', fontWeight: 700, color: isEscalation ? 'var(--color-danger)' : 'var(--text-primary)', lineHeight: 1.35, wordBreak: 'break-word' }}>
                         {displayTitle}
                       </span>
-                      <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                      <span style={{ fontSize: '0.73rem', color: 'var(--text-muted)', whiteSpace: 'nowrap', flexShrink: 0 }}>
                         {displayDate}
                       </span>
                     </div>
 
-                    <p style={{ fontSize: '0.8125rem', color: 'var(--text-secondary)', marginTop: '4px', marginBottom: 0, lineHeight: 1.4 }}>
+                    <p style={{ fontSize: '0.8125rem', color: 'var(--text-secondary)', marginTop: '5px', marginBottom: 0, lineHeight: 1.45, wordBreak: 'break-word' }}>
                       {notesStr || statusStr}
                     </p>
 
-                    <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '4px' }}>
+                    <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '5px' }}>
                       Logged by: <strong style={{ color: 'var(--text-secondary)' }}>{item.updated_by_name || 'System Watchdog'}</strong>
                     </div>
                   </div>

@@ -104,6 +104,7 @@ export default function Home({ setCurrentRoute, setSelectedComplaintId }) {
   }, []);
 
   const handleSelectComplaint = (comp) => {
+    if (!comp || comp.is_crime || comp.is_sensitive) return;
     try {
       sessionStorage.setItem(`civic_complaint_cache_${comp.id}`, JSON.stringify(comp));
       if (comp.tracking_id) sessionStorage.setItem(`civic_complaint_cache_${comp.tracking_id}`, JSON.stringify(comp));
@@ -118,42 +119,28 @@ export default function Home({ setCurrentRoute, setSelectedComplaintId }) {
     setTrackingError('');
     const q = trackingSearch.trim().replace(/^#/, '');
     if (!q) {
-      setTrackingError('Please enter a valid tracking ID or complaint number.');
+      setTrackingError('Please enter a valid tracking ID (e.g. CMP-2026-48648).');
       return;
     }
 
     try {
-      const match = complaints.find(c => 
-        String(c.tracking_id || '').toLowerCase() === q.toLowerCase() ||
-        String(c.id) === q
-      );
-
-      if (match) {
+      // Query backend tracking endpoint directly so protected cases can be tracked using their Tracking ID
+      const res = await api.get(`/complaints/track/${encodeURIComponent(q)}`);
+      if (res.data?.complaint) {
+        const comp = res.data.complaint;
+        const routeKey = comp.tracking_id || comp.id;
         try {
-          sessionStorage.setItem(`civic_complaint_cache_${match.id}`, JSON.stringify(match));
-          if (match.tracking_id) sessionStorage.setItem(`civic_complaint_cache_${match.tracking_id}`, JSON.stringify(match));
-          sessionStorage.setItem('civic_selected_complaint_id', String(match.id));
-        } catch (e) {}
-        setSelectedComplaintId(match.id);
+          sessionStorage.setItem(`civic_complaint_cache_${routeKey}`, JSON.stringify(comp));
+          sessionStorage.setItem(`civic_complaint_cache_${comp.id}`, JSON.stringify(comp));
+          sessionStorage.setItem('civic_selected_complaint_id', String(routeKey));
+        } catch (err) {}
+        setSelectedComplaintId(routeKey);
         setCurrentRoute('complaint-details');
       } else {
-        // Attempt backend direct fetch
-        const res = await api.get(`/complaints/${q}`);
-        if (res.data?.complaint) {
-          const comp = res.data.complaint;
-          try {
-            sessionStorage.setItem(`civic_complaint_cache_${comp.id}`, JSON.stringify(comp));
-            if (comp.tracking_id) sessionStorage.setItem(`civic_complaint_cache_${comp.tracking_id}`, JSON.stringify(comp));
-            sessionStorage.setItem('civic_selected_complaint_id', String(comp.id));
-          } catch (e) {}
-          setSelectedComplaintId(comp.id);
-          setCurrentRoute('complaint-details');
-        } else {
-          setTrackingError(`No complaint found with tracking code #${q}. Please verify and try again.`);
-        }
+        setTrackingError(`No complaint found with tracking code #${q}. Please verify and try again.`);
       }
     } catch (err) {
-      setTrackingError(`Tracking code #${q} not found in public database.`);
+      setTrackingError(err.response?.data?.error || `Tracking code #${q} not found.`);
     }
   };
 
@@ -501,21 +488,24 @@ export default function Home({ setCurrentRoute, setSelectedComplaintId }) {
               viewport={{ once: true, margin: "-30px" }}
               style={{ alignItems: 'stretch' }}
             >
-              {complaints.slice(0, 6).map(complaint => (
-                <motion.div 
-                  key={complaint.id}
-                  variants={itemVariants}
-                  whileHover={shouldReduceMotion ? {} : { y: -3 }}
-                  whileTap={shouldReduceMotion ? {} : { scale: 0.985 }}
-                  transition={{ type: 'spring', stiffness: 350, damping: 25 }}
-                  style={{ display: 'flex', flexDirection: 'column' }}
-                >
-                  <ComplaintCard 
-                    complaint={complaint}
-                    onClick={() => handleSelectComplaint(complaint)}
-                  />
-                </motion.div>
-              ))}
+              {complaints.slice(0, 6).map(complaint => {
+                const isProtected = Boolean(complaint.is_crime || complaint.is_sensitive);
+                return (
+                  <motion.div 
+                    key={complaint.id}
+                    variants={itemVariants}
+                    whileHover={shouldReduceMotion || isProtected ? {} : { y: -3 }}
+                    whileTap={shouldReduceMotion || isProtected ? {} : { scale: 0.985 }}
+                    transition={{ type: 'spring', stiffness: 350, damping: 25 }}
+                    style={{ display: 'flex', flexDirection: 'column' }}
+                  >
+                    <ComplaintCard 
+                      complaint={complaint}
+                      onClick={isProtected ? undefined : () => handleSelectComplaint(complaint)}
+                    />
+                  </motion.div>
+                );
+              })}
             </motion.div>
           ) : (
             <div className="gov-card" style={{ padding: '36px 20px', textAlign: 'center' }}>

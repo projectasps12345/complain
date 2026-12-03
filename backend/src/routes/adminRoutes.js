@@ -8,6 +8,7 @@ router.use(authMiddleware);
 router.use(requireRoles('admin'));
 
 router.get('/complaints', (req, res) => adminController.getAllComplaints(req, res));
+router.delete('/complaints/:id', (req, res) => adminController.deleteComplaint(req, res));
 router.patch('/complaints/:id/department', (req, res) => adminController.overrideDepartment(req, res));
 router.patch('/complaints/:id/priority', (req, res) => adminController.overridePriority(req, res));
 router.patch('/complaints/:id/category', (req, res) => adminController.overrideCategory(req, res));

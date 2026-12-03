@@ -530,27 +530,27 @@ export default function EvidenceGallery({
                   </div>
                 </div>
 
-                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                <div className="evidence-media-actions" style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                   <button
                     type="button"
-                    className="btn btn-secondary btn-sm"
+                    className="btn btn-secondary btn-sm evidence-media-btn"
                     onClick={() => setFullscreenMedia({
                       url: activeItem.optimized_url || activeItem.secure_url,
                       type: activeItem.resource_type,
                       label: activeItem.original_filename
                     })}
                   >
-                    <Maximize2 size={14} /> Fullscreen Zoom
+                    <Maximize2 size={14} style={{ flexShrink: 0 }} /> Fullscreen Zoom
                   </button>
 
                   <a
                     href={activeItem.secure_url}
                     target="_blank"
                     rel="noreferrer"
-                    className="btn btn-secondary btn-sm"
+                    className="btn btn-secondary btn-sm evidence-media-btn"
                     download
                   >
-                    <Download size={14} /> Open Original
+                    <Download size={14} style={{ flexShrink: 0 }} /> Open Original
                   </a>
                 </div>
               </div>

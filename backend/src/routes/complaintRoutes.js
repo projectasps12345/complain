@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const complaintController = require('../controllers/complaintController');
+const adminController = require('../controllers/adminController');
 const { authMiddleware, optionalAuthMiddleware } = require('../middleware/authMiddleware');
 const { requireRoles } = require('../middleware/roleMiddleware');
 const upload = require('../middleware/uploadMiddleware');
@@ -27,6 +28,7 @@ router.post(
 router.get('/my', authMiddleware, (req, res) => complaintController.getMyComplaints(req, res));
 router.post('/:id/upvote', authMiddleware, (req, res) => complaintController.upvoteComplaint(req, res));
 router.post('/:id/reopen', authMiddleware, (req, res) => complaintController.reopenComplaint(req, res));
+router.delete('/:id', authMiddleware, requireRoles('admin'), (req, res) => adminController.deleteComplaint(req, res));
 router.get('/:id', optionalAuthMiddleware, (req, res) => complaintController.getComplaintById(req, res));
 
 module.exports = router;

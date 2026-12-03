@@ -3808,17 +3808,126 @@ code, pre, .tracking-code, .font-mono {
 
   .stepper-container-grid > button {
     flex: 0 0 auto !important;
-    width: 145px !important;
-    min-width: 145px !important;
+    width: auto !important;
+    min-width: max-content !important;
     scroll-snap-align: start !important;
-    padding: 8px 10px !important;
+    padding: 8px 12px !important;
+  }
+
+  .stepper-container-grid .step-desc {
+    display: none !important;
   }
 }
 
 @media (max-width: 420px) {
   .stepper-container-grid > button {
-    width: 132px !important;
-    min-width: 132px !important;
+    width: auto !important;
+    min-width: max-content !important;
+    padding: 7px 11px !important;
+  }
+}
+
+/* Mobile Case Details, Incident Location Card, Timeline & Step 1 Clean Polish */
+@media (max-width: 640px) {
+  .complaint-top-actions {
+    flex-wrap: nowrap !important;
+    gap: 8px !important;
+    margin-bottom: 14px !important;
+  }
+
+  .complaint-top-actions-right {
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex;
+  }
+
+  .complaint-top-action-btn,
+  .complaint-top-action-confidential {
+    flex: 1 1 0 !important;
+    min-width: 0 !important;
+    width: 100% !important;
+    padding: 8px 10px !important;
+    font-size: 0.78rem !important;
+    white-space: nowrap !important;
+    justify-content: center !important;
+  }
+
+  .step1-action-buttons {
+    width: 100% !important;
+  }
+
+  .complaint-meta-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px 12px !important;
+    padding: 12px !important;
+    font-size: 0.8rem !important;
+  }
+
+  .incident-location-card {
+    padding: 12px 13px !important;
+    margin-top: 2px !important;
+  }
+
+  .incident-location-header {
+    gap: 8px !important;
+    margin-bottom: 10px !important;
+  }
+
+  .incident-location-main {
+    flex: 1 1 100% !important;
+    gap: 0 !important;
+  }
+
+  .incident-location-icon {
+    display: none !important;
+  }
+
+  .incident-location-address {
+    font-size: 0.9rem !important;
+    line-height: 1.45 !important;
+  }
+
+  .incident-location-chips {
+    gap: 6px !important;
+    margin-bottom: 10px !important;
+  }
+
+  .incident-location-chip {
+    padding: 4px 8px !important;
+    font-size: 0.74rem !important;
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .incident-gps-footer {
+    gap: 8px !important;
+    padding-top: 10px !important;
+  }
+
+  .incident-map-btn {
+    width: 100% !important;
+    justify-content: center !important;
+    padding: 8px 12px !important;
+  }
+
+  .timeline-audit-card {
+    padding: 11px 12px !important;
+    gap: 9px !important;
+  }
+
+  .evidence-media-actions {
+    width: 100% !important;
+    flex-wrap: nowrap !important;
+    gap: 8px !important;
+  }
+
+  .evidence-media-btn {
+    flex: 1 1 0 !important;
+    min-width: 0 !important;
+    padding: 7px 8px !important;
+    font-size: 0.76rem !important;
+    white-space: nowrap !important;
+    justify-content: center !important;
   }
 }
 
@@ -5734,7 +5843,7 @@ code, pre, .tracking-code, .font-mono {
   }
   .stepper-container-grid button {
     flex: 0 0 auto !important;
-    min-width: 135px !important;
+    min-width: max-content !important;
     scroll-snap-align: start !important;
   }
 }

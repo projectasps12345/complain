@@ -170,7 +170,7 @@ class RelationalStorage {
 
       if (qLower.includes('where email = ?') || qLower.includes('where u.email = ?')) {
         const identifier = String(params[0]).toLowerCase().trim();
-        list = list.filter(u => 
+        list = list.filter(u =>
           (u.email && u.email.toLowerCase() === identifier) ||
           (u.officer_id && u.officer_id.toLowerCase() === identifier)
         );
@@ -248,24 +248,27 @@ class RelationalStorage {
 
       // Ultra-fast path for single complaint lookup by ID or tracking ID
       if (qLower.includes('where id = ? or tracking_id = ?') || qLower.includes('where c.id = ? or c.tracking_id = ?')) {
-        const p1 = params[0];
-        const p2 = params[1] || p1;
-        const target = (this.data.complaints || []).find(c => 
-          c.id === Number(p1) || String(c.tracking_id) === String(p1) ||
-          c.id === Number(p2) || String(c.tracking_id) === String(p2)
+        const p1 = String(params[0] ?? '').trim();
+        const p2 = String(params[1] ?? p1).trim();
+        const p1Low = p1.toLowerCase();
+        const p2Low = p2.toLowerCase();
+        const target = (this.data.complaints || []).find(c =>
+          c.id === Number(p1) || (c.tracking_id && String(c.tracking_id).toLowerCase() === p1Low) ||
+          c.id === Number(p2) || (c.tracking_id && String(c.tracking_id).toLowerCase() === p2Low)
         );
         return target ? [enrichComplaint(target)] : [];
       }
 
       if (qLower.includes('where c.id = ?') || qLower.includes('where id = ?')) {
-        const val = params[0];
-        const target = (this.data.complaints || []).find(c => c.id === Number(val) || String(c.tracking_id) === String(val));
+        const val = String(params[0] ?? '').trim();
+        const valLow = val.toLowerCase();
+        const target = (this.data.complaints || []).find(c => c.id === Number(val) || (c.tracking_id && String(c.tracking_id).toLowerCase() === valLow));
         return target ? [enrichComplaint(target)] : [];
       }
 
       if (qLower.includes('where tracking_id = ?') || qLower.includes('where c.tracking_id = ?')) {
-        const val = String(params[0]);
-        const target = (this.data.complaints || []).find(c => String(c.tracking_id) === val);
+        const valLow = String(params[0] ?? '').trim().toLowerCase();
+        const target = (this.data.complaints || []).find(c => c.tracking_id && String(c.tracking_id).toLowerCase() === valLow);
         return target ? [enrichComplaint(target)] : [];
       }
 
@@ -733,7 +736,7 @@ class RelationalStorage {
     // 4. INSERT complaint_timeline
     if (qLower.startsWith('insert into complaint_timeline')) {
       const id = this.data._counters.complaint_timeline++;
-      
+
       let cid = null;
       let status = 'Update';
       let notes = '';
@@ -968,19 +971,104 @@ class RelationalStorage {
 
     // 10. DELETE complaints
     if (qLower.startsWith('delete from complaints')) {
-      const id = Number(params[0]);
-      this.data.complaints = this.data.complaints.filter(c => c.id !== id);
-      this.save();
-      return { changes: 1 };
+      const result = this.deleteComplaintById(params[0]);
+      return { changes: result ? 1 : 0 };
     }
 
     return { changes: 0 };
   }
 
+  deleteComplaintById(idOrTrackingId) {
+    this.load();
+    const rawKey = String(idOrTrackingId ?? '').trim();
+    if (!rawKey) return null;
+
+    const numericId = /^\d+$/.test(rawKey) ? Number(rawKey) : NaN;
+    const target = (this.data.complaints || []).find(c =>
+      (!Number.isNaN(numericId) && Number(c.id) === numericId) ||
+      (c.tracking_id && c.tracking_id.toUpperCase() === rawKey.toUpperCase())
+    );
+    if (!target) return null;
+
+    const cid = Number(target.id);
+    const trackingToken = target.tracking_id ? `#${target.tracking_id}` : null;
+    const filterOutByComplaintId = (arr) =>
+      Array.isArray(arr) ? arr.filter(item => Number(item.complaint_id) !== cid) : [];
+
+    const evidenceList = (this.data.complaint_evidence || []).filter(
+      e => Number(e.complaint_id) === cid
+    );
+
+    const beforeTimeline = (this.data.complaint_timeline || []).length;
+    const beforeFeedback = (this.data.feedback || []).length;
+    const beforeAudit = (this.data.evidence_audit_logs || []).length;
+    const beforeVisual = (this.data.visual_analyses || []).length;
+    const beforeNotif = (this.data.notifications || []).length;
+
+    this.data.complaints = (this.data.complaints || [])
+      .filter(c => Number(c.id) !== cid)
+      .map(c => (Number(c.duplicate_of_id) === cid ? { ...c, duplicate_of_id: null, is_duplicate: 0 } : c));
+
+    this.data.complaint_timeline = filterOutByComplaintId(this.data.complaint_timeline);
+    if (Array.isArray(this.data.complaint_history)) {
+      this.data.complaint_history = filterOutByComplaintId(this.data.complaint_history);
+    }
+    this.data.feedback = filterOutByComplaintId(this.data.feedback);
+    this.data.complaint_evidence = filterOutByComplaintId(this.data.complaint_evidence);
+    if (Array.isArray(this.data.evidence)) {
+      this.data.evidence = filterOutByComplaintId(this.data.evidence);
+    }
+    this.data.visual_analyses = filterOutByComplaintId(this.data.visual_analyses);
+    if (Array.isArray(this.data.ai_predictions)) {
+      this.data.ai_predictions = filterOutByComplaintId(this.data.ai_predictions);
+    }
+    this.data.evidence_audit_logs = filterOutByComplaintId(this.data.evidence_audit_logs);
+
+    const expectedLink = `/complaints/${cid}`;
+    this.data.notifications = (this.data.notifications || []).filter(n =>
+      n.link !== expectedLink &&
+      !(trackingToken && typeof n.message === 'string' && n.message.includes(trackingToken))
+    );
+
+    this.save();
+
+    // Sync cascade deletion to MongoDB Atlas when connected
+    try {
+      const mongoose = require('mongoose');
+      if (mongoose.connection.readyState === 1) {
+        const mongoModels = require('./mongo');
+        mongoModels.Complaint?.deleteOne({ id: cid }).catch(() => {});
+        mongoModels.ComplaintHistory?.deleteMany({ complaint_id: cid }).catch(() => {});
+        mongoModels.Feedback?.deleteMany({ complaint_id: cid }).catch(() => {});
+        mongoModels.Evidence?.deleteMany({ complaint_id: cid }).catch(() => {});
+        mongoModels.AiPrediction?.deleteMany({ complaint_id: cid }).catch(() => {});
+        mongoModels.VisualAnalysis?.deleteMany({ complaint_id: cid }).catch(() => {});
+        mongoModels.EvidenceAuditLog?.deleteMany({ complaint_id: cid }).catch(() => {});
+        mongoModels.Notification?.deleteMany({ link: expectedLink }).catch(() => {});
+      }
+    } catch (e) {
+      // silent catch when running locally without MongoDB
+    }
+
+    return {
+      deletedComplaint: target,
+      deletedEvidence: evidenceList,
+      counts: {
+        complaint: 1,
+        timeline: beforeTimeline - this.data.complaint_timeline.length,
+        evidence: evidenceList.length,
+        visual_analyses: beforeVisual - this.data.visual_analyses.length,
+        audit_logs: beforeAudit - this.data.evidence_audit_logs.length,
+        feedback: beforeFeedback - this.data.feedback.length,
+        notifications: beforeNotif - this.data.notifications.length
+      }
+    };
+  }
+
   updateUserPassword(idOrEmail, newPasswordHash) {
     this.load();
     const isNum = typeof idOrEmail === 'number' || /^\d+$/.test(String(idOrEmail));
-    const user = this.data.users.find(u => 
+    const user = this.data.users.find(u =>
       isNum ? Number(u.id) === Number(idOrEmail) : (u.email && u.email.toLowerCase() === String(idOrEmail).toLowerCase().trim())
     );
     if (!user) return null;
@@ -1026,7 +1114,7 @@ class RelationalStorage {
     try {
       const mongoModels = require('./mongo');
       const deptCount = await mongoModels.Department.countDocuments();
-      
+
       if (deptCount > 0) {
         console.log('\x1b[36m%s\x1b[0m', '⚡ [MongoDB Atlas] Syncing collections from Cloud to memory...');
         const [depts, users, complaints, timeline, feedback, notifs, evidence, aiPreds, locs, postals, police, bounds] = await Promise.all([
@@ -1206,9 +1294,9 @@ class RelationalStorage {
       try {
         const mongoModels = require('./mongo');
         if (mongoModels.ComplaintEvidence) {
-          mongoModels.ComplaintEvidence.deleteOne({ id: Number(id) }).catch(() => {});
+          mongoModels.ComplaintEvidence.deleteOne({ id: Number(id) }).catch(() => { });
         }
-      } catch (e) {}
+      } catch (e) { }
       return removed;
     }
     return null;
@@ -1353,7 +1441,7 @@ class RelationalStorage {
     this.save();
     try {
       this.pushToMongo('VisualAnalysis', { id: record.id }, record);
-    } catch (_) {}
+    } catch (_) { }
     return record;
   }
 
@@ -1410,7 +1498,7 @@ class RelationalStorage {
     this.save();
     try {
       this.pushToMongo('Notification', { id }, { ...notif, is_read: false });
-    } catch (_) {}
+    } catch (_) { }
     return notif;
   }
 
@@ -1439,9 +1527,9 @@ class RelationalStorage {
     this.save();
     try {
       if (this.mongoModels?.Notification) {
-        this.mongoModels.Notification.updateOne({ id: nid, user_id: uid }, { $set: { is_read: true } }).catch(() => {});
+        this.mongoModels.Notification.updateOne({ id: nid, user_id: uid }, { $set: { is_read: true } }).catch(() => { });
       }
-    } catch (_) {}
+    } catch (_) { }
     return target;
   }
 
@@ -1458,9 +1546,9 @@ class RelationalStorage {
     if (updated > 0) this.save();
     try {
       if (this.mongoModels?.Notification) {
-        this.mongoModels.Notification.updateMany({ user_id: uid }, { $set: { is_read: true } }).catch(() => {});
+        this.mongoModels.Notification.updateMany({ user_id: uid }, { $set: { is_read: true } }).catch(() => { });
       }
-    } catch (_) {}
+    } catch (_) { }
     return updated;
   }
 
@@ -1476,9 +1564,9 @@ class RelationalStorage {
     if (deleted) this.save();
     try {
       if (this.mongoModels?.Notification) {
-        this.mongoModels.Notification.deleteOne({ id: nid, user_id: uid }).catch(() => {});
+        this.mongoModels.Notification.deleteOne({ id: nid, user_id: uid }).catch(() => { });
       }
-    } catch (_) {}
+    } catch (_) { }
     return deleted;
   }
 
@@ -1493,9 +1581,9 @@ class RelationalStorage {
     if (deletedCount > 0) this.save();
     try {
       if (this.mongoModels?.Notification) {
-        this.mongoModels.Notification.deleteMany({ user_id: uid, is_read: true }).catch(() => {});
+        this.mongoModels.Notification.deleteMany({ user_id: uid, is_read: true }).catch(() => { });
       }
-    } catch (_) {}
+    } catch (_) { }
     return deletedCount;
   }
 }

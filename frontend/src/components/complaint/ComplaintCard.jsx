@@ -1,10 +1,12 @@
 import React from 'react';
-import { MapPin, BrainCircuit, ArrowRight, Shield, Clock } from 'lucide-react';
+import { MapPin, BrainCircuit, ArrowRight, Shield, Clock, Lock } from 'lucide-react';
 import { PriorityBadge } from '../ui/PriorityBadge';
 import { StatusBadge } from '../ui/StatusBadge';
 
 export default function ComplaintCard({ complaint, onClick }) {
   if (!complaint) return null;
+
+  const isProtected = Boolean(complaint.is_crime || complaint.is_sensitive);
 
   // Format location display: District ONLY (No police station, municipality, or ward)
   const formatLocation = () => {
@@ -22,8 +24,8 @@ export default function ComplaintCard({ complaint, onClick }) {
 
   return (
     <div 
-      className="gov-card gov-card-interactive" 
-      onClick={onClick}
+      className={isProtected ? 'gov-card' : 'gov-card gov-card-interactive'}
+      onClick={isProtected ? undefined : onClick}
       style={{
         padding: '20px',
         display: 'flex',
@@ -31,11 +33,12 @@ export default function ComplaintCard({ complaint, onClick }) {
         justifyContent: 'space-between',
         height: '100%',
         boxSizing: 'border-box',
-        position: 'relative'
+        position: 'relative',
+        cursor: isProtected ? 'default' : 'pointer'
       }}
-      role="button"
-      tabIndex={0}
-      onKeyDown={(e) => {
+      role={isProtected ? undefined : 'button'}
+      tabIndex={isProtected ? undefined : 0}
+      onKeyDown={isProtected ? undefined : (e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
           onClick && onClick();
@@ -130,16 +133,36 @@ export default function ComplaintCard({ complaint, onClick }) {
       }}>
         <StatusBadge status={complaint.status} />
 
-        <span style={{ 
-          display: 'inline-flex', 
-          alignItems: 'center', 
-          gap: '4px', 
-          fontSize: '0.8125rem', 
-          fontWeight: 600, 
-          color: 'var(--color-accent)' 
-        }}>
-          View Details <ArrowRight size={13} />
-        </span>
+        {isProtected ? (
+          <span
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '5px',
+              fontSize: '0.75rem',
+              fontWeight: 600,
+              color: 'var(--text-muted)',
+              padding: '3px 8px',
+              borderRadius: '999px',
+              background: 'var(--bg-surface-elevated)',
+              border: '1px solid var(--border-subtle)'
+            }}
+            title="Full details are hidden in the public feed. Use Track Status with your Tracking ID."
+          >
+            <Lock size={11} /> Track via ID Only
+          </span>
+        ) : (
+          <span style={{ 
+            display: 'inline-flex', 
+            alignItems: 'center', 
+            gap: '4px', 
+            fontSize: '0.8125rem', 
+            fontWeight: 600, 
+            color: 'var(--color-accent)' 
+          }}>
+            View Details <ArrowRight size={13} />
+          </span>
+        )}
       </div>
     </div>
   );

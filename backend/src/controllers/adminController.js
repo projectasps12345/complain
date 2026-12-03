@@ -1,6 +1,8 @@
+const path = require('path');
 const db = require('../models/db');
 const escalationService = require('../services/escalationService');
 const notificationService = require('../services/notificationService');
+const cloudinaryService = require('../services/cloudinaryService');
 
 class AdminController {
   /**
@@ -368,6 +370,56 @@ class AdminController {
       });
     } catch (err) {
       res.status(500).json({ error: 'Failed to trigger SLA evaluation' });
+    }
+  }
+
+  /**
+   * Delete a complaint / case and cascade-clean associated records and evidence (Admin Only)
+   */
+  async deleteComplaint(req, res) {
+    try {
+      if (!req.user || req.user.role !== 'admin') {
+        return res.status(403).json({ error: 'Forbidden: Only administrators can delete complaints.' });
+      }
+
+      const { id } = req.params;
+      const result = db.deleteComplaintById(id);
+      if (!result) {
+        return res.status(404).json({ error: 'Complaint not found' });
+      }
+
+      const { deletedComplaint, deletedEvidence, counts } = result;
+      const assetCleanups = (deletedEvidence || [])
+        .filter(ev => ev && ev.cloudinary_public_id)
+        .map(ev =>
+          cloudinaryService
+            .deleteEvidence(ev.cloudinary_public_id, ev.resource_type || 'image')
+            .catch(() => {})
+        );
+
+      for (const legacyUrl of [deletedComplaint.image_url, deletedComplaint.resolution_image_url]) {
+        if (typeof legacyUrl === 'string' && legacyUrl.startsWith('/uploads/')) {
+          const filename = path.basename(legacyUrl);
+          assetCleanups.push(
+            cloudinaryService.deleteEvidence(`local_civicpulse_${filename}`, 'image').catch(() => {})
+          );
+        }
+      }
+
+      if (assetCleanups.length > 0) {
+        await Promise.allSettled(assetCleanups);
+      }
+
+      res.json({
+        success: true,
+        message: `Complaint #${deletedComplaint.tracking_id || deletedComplaint.id} deleted permanently.`,
+        deleted_id: deletedComplaint.id,
+        tracking_id: deletedComplaint.tracking_id || null,
+        cleanup: counts
+      });
+    } catch (err) {
+      console.error('Admin delete complaint error:', err);
+      res.status(500).json({ error: 'Failed to delete complaint' });
     }
   }
 }

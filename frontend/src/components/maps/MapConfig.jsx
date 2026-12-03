@@ -24,6 +24,33 @@ function isSlowConnection() {
   return false;
 }
 
+const RESOLVED_MAP_RETENTION_MONTHS = 3;
+const RESOLVED_MAP_STATUSES = new Set(['resolved', 'closed']);
+
+/**
+ * Returns true if a complaint was Resolved/Closed >= 3 calendar months ago
+ * so map layers can automatically hide aged resolved pins.
+ */
+export function isResolvedExpiredForMap(complaint, referenceDate = new Date()) {
+  if (!complaint) return false;
+  const status = String(complaint.status || '').trim().toLowerCase();
+  if (!RESOLVED_MAP_STATUSES.has(status)) return false;
+
+  const rawTimestamp = complaint.resolved_at || complaint.updated_at || complaint.created_at;
+  if (!rawTimestamp) return false;
+
+  const resolvedDate = new Date(rawTimestamp);
+  if (Number.isNaN(resolvedDate.getTime())) return false;
+
+  const cutoff = new Date(referenceDate.getTime());
+  const originalDay = cutoff.getDate();
+  cutoff.setMonth(cutoff.getMonth() - RESOLVED_MAP_RETENTION_MONTHS);
+  if (cutoff.getDate() !== originalDay) {
+    cutoff.setDate(0);
+  }
+  return resolvedDate.getTime() <= cutoff.getTime();
+}
+
 export const MAPPLS_ACCESS_TOKEN =
   (typeof import.meta !== 'undefined' && import.meta.env && (import.meta.env.VITE_MAPPLS_KEY || import.meta.env.VITE_MAPPLS_ACCESS_TOKEN)) || '';
 

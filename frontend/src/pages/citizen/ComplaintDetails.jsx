@@ -21,7 +21,12 @@ import {
   Printer,
   Search,
   Navigation,
-  ExternalLink
+  ExternalLink,
+  Shield,
+  Copy,
+  Check,
+  Compass,
+  Trash2
 } from 'lucide-react';
 import api from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
@@ -30,6 +35,7 @@ import FeedbackModal from '../../components/complaint/FeedbackModal';
 import EvidenceGallery from '../../components/complaint/EvidenceGallery';
 import SceneDescriptionCard from '../../components/complaint/SceneDescriptionCard';
 import PrintableCaseDossier from '../../components/complaint/PrintableCaseDossier';
+import Modal from '../../components/common/Modal';
 import { useToast } from '../../components/ui/Toast';
 
 export default function ComplaintDetails({ complaintId, setSelectedComplaintId, setCurrentRoute }) {
@@ -83,6 +89,32 @@ export default function ComplaintDetails({ complaintId, setSelectedComplaintId, 
   const [targetPriority, setTargetPriority] = useState('MEDIUM');
   const [recalibrationReason, setRecalibrationReason] = useState('');
   const [submittingTriage, setSubmittingTriage] = useState(false);
+  const [copiedCoords, setCopiedCoords] = useState(false);
+  const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
+  const [deletingCase, setDeletingCase] = useState(false);
+
+  const handleAdminDeleteCase = async () => {
+    if (!data?.complaint?.id) return;
+    setDeletingCase(true);
+    try {
+      await api.delete(`/admin/complaints/${data.complaint.id}`);
+      try {
+        sessionStorage.removeItem(`civic_complaint_cache_${data.complaint.id}`);
+        if (data.complaint.tracking_id) {
+          sessionStorage.removeItem(`civic_complaint_cache_${data.complaint.tracking_id}`);
+        }
+      } catch (e) {}
+      if (addToast) {
+        addToast(`Complaint #${data.complaint.tracking_id || data.complaint.id} deleted permanently.`, 'success');
+      }
+      setIsDeleteModalOpen(false);
+      setCurrentRoute('admin-dashboard');
+    } catch (err) {
+      alert(err.response?.data?.error || 'Failed to delete complaint');
+    } finally {
+      setDeletingCase(false);
+    }
+  };
 
   const fetchDetails = async (targetId = resolvedTargetId) => {
     if (!targetId) {
@@ -90,16 +122,19 @@ export default function ComplaintDetails({ complaintId, setSelectedComplaintId, 
       return;
     }
     try {
-      const res = await api.get(`/complaints/${targetId}`);
+      const res = await api.get(`/complaints/${encodeURIComponent(String(targetId).replace(/^#/, ''))}`);
       if (res.data && res.data.complaint) {
         setData(res.data);
         setFetchError(null);
+        const isTrackedByCode = res.data.complaint.tracking_id &&
+          String(targetId).replace(/^#/, '').toLowerCase() === String(res.data.complaint.tracking_id).toLowerCase();
+        const canonicalNavId = isTrackedByCode ? res.data.complaint.tracking_id : res.data.complaint.id;
         try {
           sessionStorage.setItem(`civic_complaint_cache_${res.data.complaint.id}`, JSON.stringify(res.data.complaint));
           if (res.data.complaint.tracking_id) {
             sessionStorage.setItem(`civic_complaint_cache_${res.data.complaint.tracking_id}`, JSON.stringify(res.data.complaint));
           }
-          sessionStorage.setItem('civic_selected_complaint_id', String(res.data.complaint.id));
+          sessionStorage.setItem('civic_selected_complaint_id', String(canonicalNavId));
         } catch (e) { }
       } else {
         if (!data) setFetchError('Complaint record not found');
@@ -147,18 +182,21 @@ export default function ComplaintDetails({ complaintId, setSelectedComplaintId, 
     try {
       setSearchingManual(true);
       setLoading(true);
-      const res = await api.get(`/complaints/${q}`);
+      const cleanQuery = q.trim().replace(/^#/, '');
+      const res = await api.get(`/complaints/track/${encodeURIComponent(cleanQuery)}`);
       if (res.data?.complaint) {
+        const navKey = res.data.complaint.tracking_id || res.data.complaint.id;
         setData(res.data);
         setFetchError(null);
-        if (setSelectedComplaintId) setSelectedComplaintId(res.data.complaint.id);
+        if (setSelectedComplaintId) setSelectedComplaintId(navKey);
         try {
+          sessionStorage.setItem(`civic_complaint_cache_${navKey}`, JSON.stringify(res.data.complaint));
           sessionStorage.setItem(`civic_complaint_cache_${res.data.complaint.id}`, JSON.stringify(res.data.complaint));
-          sessionStorage.setItem('civic_selected_complaint_id', String(res.data.complaint.id));
+          sessionStorage.setItem('civic_selected_complaint_id', String(navKey));
           window.history.replaceState(
-            { route: 'complaint-details', id: res.data.complaint.id },
+            { route: 'complaint-details', id: navKey },
             '',
-            `/complaint-details?id=${encodeURIComponent(res.data.complaint.id)}`
+            `/complaint-details?id=${encodeURIComponent(navKey)}`
           );
         } catch (e) { }
       } else {
@@ -377,44 +415,50 @@ export default function ComplaintDetails({ complaintId, setSelectedComplaintId, 
     <div className="page-wrapper">
       <div className="container" style={{ maxWidth: '960px' }}>
         {/* Back Button & Print Dossier Bar */}
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '20px', flexWrap: 'wrap', gap: '10px' }}>
+        <div className="complaint-top-actions" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '20px', flexWrap: 'wrap', gap: '10px' }}>
           <button
             onClick={() => {
               if (user?.role === 'officer') setCurrentRoute('officer-dashboard');
               else if (user?.role === 'admin') setCurrentRoute('admin-dashboard');
               else setCurrentRoute('citizen-dashboard');
             }}
-            className="btn btn-secondary btn-sm"
+            className="btn btn-secondary btn-sm complaint-top-action-btn"
           >
-            <ArrowLeft size={16} /> {user?.role === 'officer' ? 'Back to Taskforce Queue' : user?.role === 'admin' ? 'Back to Admin Portal' : 'Back to My Complaints'}
+            <ArrowLeft size={15} style={{ flexShrink: 0 }} />
+            <span className="desktop-only">{user?.role === 'officer' ? 'Back to Taskforce Queue' : user?.role === 'admin' ? 'Back to Admin Portal' : 'Back to My Complaints'}</span>
+            <span className="mobile-only">{user?.role === 'officer' ? 'Back to Queue' : user?.role === 'admin' ? 'Admin Portal' : 'My Complaints'}</span>
           </button>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+          <div className="complaint-top-actions-right" style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
             {canPrintDossier ? (
               <button
                 type="button"
                 onClick={() => setIsPrintModalOpen(true)}
-                className="btn btn-sm btn-secondary"
+                className="btn btn-sm btn-secondary complaint-top-action-btn"
                 style={{
                   borderColor: 'var(--accent-cyan)',
                   color: 'var(--accent-cyan)',
                   display: 'flex',
                   alignItems: 'center',
+                  justifyContent: 'center',
                   gap: '6px',
                   fontWeight: 600
                 }}
                 title="Print official case file dossier with all photographic evidence and audit history"
               >
-                <Printer size={15} />
-                <span>Print Case Dossier</span>
+                <Printer size={15} style={{ flexShrink: 0 }} />
+                <span className="desktop-only">Print Case Dossier</span>
+                <span className="mobile-only">Print Dossier</span>
               </button>
             ) : (
               <div
+                className="complaint-top-action-confidential"
                 style={{
                   fontSize: '0.78rem',
                   color: 'var(--text-secondary)',
                   display: 'flex',
                   alignItems: 'center',
+                  justifyContent: 'center',
                   gap: '6px',
                   background: 'var(--bg-surface-elevated)',
                   padding: '6px 12px',
@@ -424,9 +468,33 @@ export default function ComplaintDetails({ complaintId, setSelectedComplaintId, 
                 }}
                 title="Case dossier printing is confidential and reserved strictly for the citizen who filed this complaint and verified authorities."
               >
-                <Lock size={13} color="var(--accent-primary)" />
-                <span>Dossier Confidential to Filing Citizen</span>
+                <Lock size={13} color="var(--accent-primary)" style={{ flexShrink: 0 }} />
+                <span className="desktop-only">Dossier Confidential to Filing Citizen</span>
+                <span className="mobile-only">Dossier Confidential</span>
               </div>
+            )}
+
+            {user?.role === 'admin' && (
+              <button
+                type="button"
+                onClick={() => setIsDeleteModalOpen(true)}
+                className="btn btn-sm btn-secondary complaint-top-action-btn"
+                style={{
+                  borderColor: 'rgba(239, 68, 68, 0.45)',
+                  color: '#ef4444',
+                  background: 'rgba(239, 68, 68, 0.08)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '6px',
+                  fontWeight: 600
+                }}
+                title="Permanently delete this complaint and all linked records (Admin Only)"
+              >
+                <Trash2 size={14} style={{ flexShrink: 0 }} />
+                <span className="desktop-only">Delete Case</span>
+                <span className="mobile-only">Delete</span>
+              </button>
             )}
           </div>
         </div>
@@ -469,7 +537,7 @@ export default function ComplaintDetails({ complaintId, setSelectedComplaintId, 
             {complaint.description}
           </p>
 
-          <div style={{
+          <div className="complaint-meta-grid" style={{
             display: 'grid',
             gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 140px), 1fr))',
             gap: '14px',
@@ -500,69 +568,282 @@ export default function ComplaintDetails({ complaintId, setSelectedComplaintId, 
               <div style={{ fontWeight: 700, color: 'var(--text-primary)' }}>{complaint.district || 'West Bengal'}</div>
             </div>
 
-            {/* Full Decoded Address */}
-            <div style={{ gridColumn: '1 / -1', marginTop: '6px', paddingTop: '12px', borderTop: '1px solid var(--border-subtle)' }}>
-              <span style={{ color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '5px', fontSize: '0.8rem', marginBottom: '3px' }}>
-                <MapPin size={13} color="var(--accent-cyan)" /> Incident Location & Address:
-              </span>
-              <div style={{ fontWeight: 700, color: 'var(--text-primary)', fontSize: '0.92rem', lineHeight: 1.45 }}>
-                {complaint.address || [complaint.ward, complaint.municipality || complaint.block, complaint.police_station ? `PS: ${complaint.police_station}` : null, complaint.district, complaint.pincode].filter(Boolean).join(', ') || (complaint.latitude && complaint.longitude ? `Coordinates: ${Number(complaint.latitude).toFixed(6)}, ${Number(complaint.longitude).toFixed(6)} (${complaint.district || 'West Bengal'})` : 'West Bengal')}
+            {/* Elevated Incident Location & GIS Jurisdiction Card */}
+            <div className="incident-location-card" style={{
+              gridColumn: '1 / -1',
+              marginTop: '6px',
+              background: 'var(--bg-surface)',
+              border: '1px solid var(--border-subtle)',
+              borderRadius: '12px',
+              padding: '16px 18px',
+              boxShadow: 'var(--shadow-xs)'
+            }}>
+              {/* Header + Geo-Tag Pill */}
+              <div className="incident-location-header" style={{
+                display: 'flex',
+                alignItems: 'flex-start',
+                justifyContent: 'space-between',
+                gap: '12px',
+                flexWrap: 'wrap',
+                marginBottom: '12px'
+              }}>
+                <div className="incident-location-main" style={{ display: 'flex', alignItems: 'flex-start', gap: '12px', minWidth: 0, flex: '1 1 280px' }}>
+                  <div className="incident-location-icon" style={{
+                    width: '36px',
+                    height: '36px',
+                    borderRadius: '10px',
+                    background: 'rgba(14, 165, 233, 0.12)',
+                    border: '1px solid rgba(14, 165, 233, 0.28)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    color: 'var(--accent-cyan, #0284c7)',
+                    flexShrink: 0,
+                    marginTop: '2px'
+                  }}>
+                    <MapPin size={18} />
+                  </div>
+                  <div style={{ minWidth: 0, width: '100%' }}>
+                    <div className="incident-location-label" style={{
+                      fontSize: '0.72rem',
+                      fontWeight: 700,
+                      textTransform: 'uppercase',
+                      letterSpacing: '0.05em',
+                      color: 'var(--text-muted)',
+                      marginBottom: '4px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '6px'
+                    }}>
+                      <MapPin size={13} color="var(--accent-cyan, #0284c7)" className="mobile-only" style={{ flexShrink: 0 }} />
+                      <span>Incident Location & Address</span>
+                    </div>
+                    <div className="incident-location-address" style={{
+                      fontWeight: 700,
+                      color: 'var(--text-primary)',
+                      fontSize: '0.96rem',
+                      lineHeight: 1.45,
+                      wordBreak: 'break-word'
+                    }}>
+                      {complaint.address || [complaint.ward, complaint.municipality || complaint.block, complaint.police_station ? `PS: ${complaint.police_station}` : null, complaint.district, complaint.postal_code || complaint.pincode].filter(Boolean).join(', ') || (complaint.latitude && complaint.longitude ? `Coordinates: ${Number(complaint.latitude).toFixed(6)}, ${Number(complaint.longitude).toFixed(6)} (${complaint.district || 'West Bengal'})` : 'West Bengal')}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Verification & PIN Badges */}
+                <div className="incident-location-badges" style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', flexShrink: 0 }}>
+                  {(complaint.postal_code || complaint.pincode) && (
+                    <span style={{
+                      fontSize: '0.72rem',
+                      fontWeight: 700,
+                      padding: '4px 9px',
+                      borderRadius: '999px',
+                      background: 'var(--bg-surface-elevated)',
+                      border: '1px solid var(--border-subtle)',
+                      color: 'var(--text-secondary)',
+                      fontFamily: 'var(--font-mono, monospace)'
+                    }}>
+                      PIN {complaint.postal_code || complaint.pincode}
+                    </span>
+                  )}
+                  {complaint.latitude && complaint.longitude && (
+                    <span style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '5px',
+                      fontSize: '0.72rem',
+                      fontWeight: 700,
+                      padding: '4px 10px',
+                      borderRadius: '999px',
+                      background: 'rgba(16, 185, 129, 0.12)',
+                      border: '1px solid rgba(16, 185, 129, 0.28)',
+                      color: '#10b981'
+                    }}>
+                      <CheckCircle2 size={12} />
+                      <span>{complaint.jurisdiction_verified ? 'GIS Verified' : 'GPS Geo-Tagged'}</span>
+                    </span>
+                  )}
+                </div>
               </div>
-              {(complaint.municipality || complaint.police_station || complaint.ward) && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginTop: '6px', fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
-                  {complaint.municipality && <span>🏛️ <strong>Municipality/ULB:</strong> {complaint.municipality}</span>}
-                  {complaint.ward && <span>📍 <strong>Ward:</strong> {complaint.ward}</span>}
-                  {complaint.police_station && <span>🚓 <strong>Thana / PS:</strong> {complaint.police_station}</span>}
+
+              {/* Structured Administrative Jurisdiction Chips */}
+              {(complaint.municipality || complaint.block || complaint.ward || complaint.gram_panchayat || complaint.police_station || complaint.landmark) && (
+                <div className="incident-location-chips" style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  flexWrap: 'wrap',
+                  marginBottom: '12px'
+                }}>
+                  {(complaint.municipality || complaint.block) && (
+                    <div className="incident-location-chip" style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      padding: '5px 10px',
+                      borderRadius: '8px',
+                      background: 'var(--bg-surface-elevated)',
+                      border: '1px solid var(--border-subtle)',
+                      fontSize: '0.77rem'
+                    }}>
+                      <Building size={13} color="var(--accent-primary, #2563eb)" style={{ flexShrink: 0 }} />
+                      <span style={{ color: 'var(--text-muted)' }}>
+                        {complaint.municipality ? 'Municipality:' : 'Block:'}
+                      </span>
+                      <strong style={{ color: 'var(--text-primary)' }}>
+                        {complaint.municipality || complaint.block}
+                      </strong>
+                    </div>
+                  )}
+
+                  {(complaint.ward || complaint.gram_panchayat) && (
+                    <div className="incident-location-chip" style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      padding: '5px 10px',
+                      borderRadius: '8px',
+                      background: 'var(--bg-surface-elevated)',
+                      border: '1px solid var(--border-subtle)',
+                      fontSize: '0.77rem'
+                    }}>
+                      <Compass size={13} color="#0ea5e9" style={{ flexShrink: 0 }} />
+                      <span style={{ color: 'var(--text-muted)' }}>
+                        {complaint.ward ? 'Ward:' : 'GP:'}
+                      </span>
+                      <strong style={{ color: 'var(--text-primary)' }}>
+                        {complaint.ward || complaint.gram_panchayat}
+                      </strong>
+                    </div>
+                  )}
+
+                  {complaint.police_station && (
+                    <div className="incident-location-chip" style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      padding: '5px 10px',
+                      borderRadius: '8px',
+                      background: 'rgba(99, 102, 241, 0.08)',
+                      border: '1px solid rgba(99, 102, 241, 0.24)',
+                      fontSize: '0.77rem'
+                    }}>
+                      <Shield size={13} color="#6366f1" style={{ flexShrink: 0 }} />
+                      <span style={{ color: 'var(--text-muted)' }}>Thana:</span>
+                      <strong style={{ color: 'var(--text-primary)' }}>{complaint.police_station}</strong>
+                    </div>
+                  )}
+
+                  {complaint.landmark && (
+                    <div className="incident-location-chip" style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      padding: '5px 10px',
+                      borderRadius: '8px',
+                      background: 'var(--bg-surface-elevated)',
+                      border: '1px solid var(--border-subtle)',
+                      fontSize: '0.77rem'
+                    }}>
+                      <MapPin size={13} color="#f59e0b" style={{ flexShrink: 0 }} />
+                      <span style={{ color: 'var(--text-muted)' }}>Landmark:</span>
+                      <strong style={{ color: 'var(--text-primary)' }}>{complaint.landmark}</strong>
+                    </div>
+                  )}
                 </div>
               )}
-            </div>
 
-            {/* GPS Coordinates Section */}
-            <div style={{
-              gridColumn: '1 / -1',
-              marginTop: '4px',
-              paddingTop: '10px',
-              borderTop: '1px dashed var(--border-subtle)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              flexWrap: 'wrap',
-              gap: '10px',
-              fontSize: '0.82rem'
-            }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <Navigation size={14} color="var(--accent-cyan)" />
-                <span style={{ color: 'var(--text-muted)' }}>GPS Coordinates:</span>
-                <strong style={{ fontFamily: 'var(--font-mono, monospace)', color: 'var(--text-primary)', fontSize: '0.86rem' }}>
-                  {complaint.latitude && complaint.longitude
-                    ? `${Number(complaint.latitude).toFixed(6)}, ${Number(complaint.longitude).toFixed(6)}`
-                    : 'Geo-Tagged on Submission'}
-                </strong>
+              {/* GPS Telemetry & Quick Map Actions Footer */}
+              <div className="incident-gps-footer" style={{
+                paddingTop: '11px',
+                borderTop: '1px dashed var(--border-subtle)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: '10px',
+                fontSize: '0.8rem'
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', color: 'var(--text-muted)', fontWeight: 500 }}>
+                    <Navigation size={13} color="var(--accent-cyan)" style={{ flexShrink: 0 }} />
+                    GPS:
+                  </span>
+                  <code style={{
+                    fontFamily: 'var(--font-mono, monospace)',
+                    background: 'var(--bg-surface-elevated)',
+                    border: '1px solid var(--border-subtle)',
+                    padding: '3px 9px',
+                    borderRadius: '6px',
+                    color: 'var(--text-primary)',
+                    fontSize: '0.78rem',
+                    fontWeight: 700,
+                    letterSpacing: '0.02em'
+                  }}>
+                    {complaint.latitude && complaint.longitude
+                      ? `${Number(complaint.latitude).toFixed(6)}, ${Number(complaint.longitude).toFixed(6)}`
+                      : 'Geo-Tagged on Submission'}
+                  </code>
+                  {complaint.latitude && complaint.longitude && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const coords = `${Number(complaint.latitude).toFixed(6)}, ${Number(complaint.longitude).toFixed(6)}`;
+                        navigator.clipboard?.writeText(coords).then(() => {
+                          setCopiedCoords(true);
+                          addToast('GPS coordinates copied to clipboard', 'success', 2000);
+                          setTimeout(() => setCopiedCoords(false), 1800);
+                        }).catch(() => {});
+                      }}
+                      title="Copy GPS Coordinates"
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        padding: '4px 8px',
+                        borderRadius: '6px',
+                        background: 'var(--bg-surface-elevated)',
+                        border: '1px solid var(--border-subtle)',
+                        color: copiedCoords ? '#10b981' : 'var(--text-secondary)',
+                        fontSize: '0.73rem',
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                        transition: 'var(--transition)'
+                      }}
+                    >
+                      {copiedCoords ? <Check size={12} /> : <Copy size={12} />}
+                      <span>{copiedCoords ? 'Copied' : 'Copy'}</span>
+                    </button>
+                  )}
+                </div>
+
+                {complaint.latitude && complaint.longitude && (
+                  <a
+                    className="incident-map-btn"
+                    href={`https://www.google.com/maps?q=${complaint.latitude},${complaint.longitude}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '6px',
+                      fontSize: '0.78rem',
+                      color: '#ffffff',
+                      fontWeight: 600,
+                      textDecoration: 'none',
+                      padding: '7px 14px',
+                      borderRadius: '8px',
+                      background: 'linear-gradient(135deg, #2563eb 0%, #0284c7 100%)',
+                      boxShadow: '0 2px 6px rgba(37, 99, 235, 0.25)',
+                      transition: 'var(--transition)'
+                    }}
+                  >
+                    <ExternalLink size={13} />
+                    <span>View Pin on Map</span>
+                  </a>
+                )}
               </div>
-
-              {complaint.latitude && complaint.longitude && (
-                <a
-                  href={`https://www.google.com/maps?q=${complaint.latitude},${complaint.longitude}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '5px',
-                    fontSize: '0.76rem',
-                    color: 'var(--accent-primary)',
-                    fontWeight: 600,
-                    textDecoration: 'none',
-                    padding: '3px 10px',
-                    borderRadius: '5px',
-                    background: 'rgba(56, 189, 248, 0.1)',
-                    border: '1px solid rgba(56, 189, 248, 0.3)',
-                    transition: 'var(--transition)'
-                  }}
-                >
-                  <ExternalLink size={12} /> View Pin on Map
-                </a>
-              )}
             </div>
           </div>
         </div>
@@ -1117,6 +1398,59 @@ export default function ComplaintDetails({ complaintId, setSelectedComplaintId, 
             onClose={() => setIsPrintModalOpen(false)}
             isOpen={isPrintModalOpen}
           />
+        )}
+
+        {/* Admin Delete Case Confirmation Modal */}
+        {user?.role === 'admin' && (
+          <Modal
+            isOpen={isDeleteModalOpen}
+            onClose={() => !deletingCase && setIsDeleteModalOpen(false)}
+            title={`Delete Case #${complaint.tracking_id || complaint.id}`}
+          >
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+              <div
+                style={{
+                  padding: '12px 14px',
+                  borderRadius: '8px',
+                  background: 'rgba(239, 68, 68, 0.09)',
+                  border: '1px solid rgba(239, 68, 68, 0.3)',
+                  color: 'var(--text-primary)',
+                  fontSize: '0.86rem',
+                  lineHeight: 1.5
+                }}
+              >
+                Are you sure you want to permanently delete <strong>#{complaint.tracking_id}</strong> ({complaint.title})? This deletes all timeline entries, evidence files, AI analyses, notifications, and feedback.
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  disabled={deletingCase}
+                  onClick={() => setIsDeleteModalOpen(false)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={deletingCase}
+                  onClick={handleAdminDeleteCase}
+                  style={{
+                    background: '#ef4444',
+                    color: '#ffffff',
+                    border: '1px solid #dc2626',
+                    fontWeight: 700,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px'
+                  }}
+                >
+                  <Trash2 size={14} />
+                  {deletingCase ? 'Deleting...' : 'Delete Permanently'}
+                </button>
+              </div>
+            </div>
+          </Modal>
         )}
       </div>
     </div>

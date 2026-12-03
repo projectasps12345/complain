@@ -27,7 +27,8 @@ import {
   ToggleRight,
   Activity,
   Sparkles,
-  Film
+  Film,
+  Trash2
 } from 'lucide-react';
 import api from '../../services/api';
 import KPICards from '../../components/dashboard/KPICards';
@@ -135,6 +136,11 @@ export default function AdminDashboard({ setCurrentRoute, setSelectedComplaintId
   // Assign Officer Modal
   const [assignComplaint, setAssignComplaint] = useState(null);
   const [assignOfficerId, setAssignOfficerId] = useState('');
+
+  // Delete Complaint Modal
+  const [deleteTargetComplaint, setDeleteTargetComplaint] = useState(null);
+  const [deleteSubmitting, setDeleteSubmitting] = useState(false);
+  const [deleteError, setDeleteError] = useState(null);
 
   const fetchAdminData = async () => {
     try {
@@ -258,6 +264,23 @@ export default function AdminDashboard({ setCurrentRoute, setSelectedComplaintId
       alert(err.response?.data?.error || 'Failed to update priority');
     } finally {
       setPrioritySubmitting(false);
+    }
+  };
+
+  const handleDeleteComplaintSubmit = async () => {
+    if (!deleteTargetComplaint) return;
+    setDeleteSubmitting(true);
+    setDeleteError(null);
+    try {
+      await api.delete(`/admin/complaints/${deleteTargetComplaint.id}`);
+      const deletedId = deleteTargetComplaint.id;
+      setComplaints(prev => prev.filter(item => item.id !== deletedId));
+      setDeleteTargetComplaint(null);
+      fetchAdminData();
+    } catch (err) {
+      setDeleteError(err.response?.data?.error || 'Failed to delete complaint');
+    } finally {
+      setDeleteSubmitting(false);
     }
   };
 
@@ -759,6 +782,24 @@ export default function AdminDashboard({ setCurrentRoute, setSelectedComplaintId
                                 }}
                               >
                                 <Eye size={13} />
+                              </button>
+
+                              <button
+                                className="btn btn-secondary btn-sm"
+                                title="Delete Case / Complaint"
+                                style={{
+                                  padding: '4px 8px',
+                                  color: '#ef4444',
+                                  borderColor: 'rgba(239, 68, 68, 0.35)',
+                                  background: 'rgba(239, 68, 68, 0.08)',
+                                  whiteSpace: 'nowrap'
+                                }}
+                                onClick={() => {
+                                  setDeleteError(null);
+                                  setDeleteTargetComplaint(c);
+                                }}
+                              >
+                                <Trash2 size={13} />
                               </button>
                             </div>
                           </td>
@@ -1657,6 +1698,84 @@ export default function AdminDashboard({ setCurrentRoute, setSelectedComplaintId
                     Close
                   </button>
                 </div>
+              </div>
+            </div>
+          )}
+        </Modal>
+
+        {/* Modal 7: Admin Permanent Delete Confirmation Modal */}
+        <Modal
+          isOpen={!!deleteTargetComplaint}
+          onClose={() => {
+            if (!deleteSubmitting) {
+              setDeleteTargetComplaint(null);
+              setDeleteError(null);
+            }
+          }}
+          title={`Delete Case #${deleteTargetComplaint?.tracking_id || ''}`}
+        >
+          {deleteTargetComplaint && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+              <div
+                style={{
+                  padding: '12px 14px',
+                  borderRadius: '8px',
+                  background: 'rgba(239, 68, 68, 0.09)',
+                  border: '1px solid rgba(239, 68, 68, 0.3)',
+                  color: 'var(--text-primary)',
+                  fontSize: '0.86rem',
+                  lineHeight: 1.5
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#ef4444', fontWeight: 700, marginBottom: '6px' }}>
+                  <AlertTriangle size={16} /> Permanent Deletion Warning
+                </div>
+                This will permanently remove <strong>#{deleteTargetComplaint.tracking_id}</strong> ({deleteTargetComplaint.title}) along with its timeline logs, uploaded evidence, AI analyses, notifications, and citizen feedback. This action cannot be undone.
+              </div>
+
+              <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                <div><strong>Category:</strong> {deleteTargetComplaint.category || 'N/A'}</div>
+                <div><strong>Status:</strong> {deleteTargetComplaint.status || 'N/A'}</div>
+                <div><strong>Priority:</strong> {deleteTargetComplaint.priority || 'N/A'}</div>
+                <div><strong>District:</strong> {deleteTargetComplaint.district || 'N/A'}</div>
+              </div>
+
+              {deleteError && (
+                <div style={{ color: '#ef4444', fontSize: '0.82rem', fontWeight: 600 }}>
+                  {deleteError}
+                </div>
+              )}
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '4px' }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  disabled={deleteSubmitting}
+                  onClick={() => {
+                    setDeleteTargetComplaint(null);
+                    setDeleteError(null);
+                  }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={deleteSubmitting}
+                  onClick={handleDeleteComplaintSubmit}
+                  style={{
+                    background: '#ef4444',
+                    color: '#ffffff',
+                    border: '1px solid #dc2626',
+                    fontWeight: 700,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px'
+                  }}
+                >
+                  <Trash2 size={14} />
+                  {deleteSubmitting ? 'Deleting...' : 'Delete Permanently'}
+                </button>
               </div>
             </div>
           )}

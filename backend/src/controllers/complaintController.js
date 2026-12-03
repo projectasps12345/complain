@@ -7,6 +7,7 @@ const cloudinaryService = require('../services/cloudinaryService');
 const locationResolutionService = require('../services/locationResolutionService');
 const notificationService = require('../services/notificationService');
 const upload = require('../middleware/uploadMiddleware');
+const { filterActiveMapComplaints } = require('../utils/mapVisibility');
 
 class ComplaintController {
   /**
@@ -623,7 +624,7 @@ class ComplaintController {
       db.prepare(`
         INSERT INTO complaint_timeline (complaint_id, status, notes, updated_by_name, updated_by_user_id)
         VALUES (?, 'Submitted', ?, 'Multimodal AI Pipeline', NULL)
-      `).run(newComplaintId, `Registered with Multimodal AI Fusion: Category=${finalCategory}, Priority=${finalPriority} (Text: ${predictedPriority}, Visual: ${primaryVisualAnalysis?.visual_severity || 'N/A'}).`);
+      `).run(newComplaintId, `Registered with Multimodal AI Fusion: Category=${finalCategory}, Priority=${finalPriority} (Text: ${predictedPriority}, Visual: ${visualSeverityLevel || 'N/A'}).`);
 
       if (officerId) {
         db.prepare(`
@@ -709,7 +710,7 @@ class ComplaintController {
 
           return {
             id: c.id,
-            tracking_id: c.tracking_id,
+            tracking_id: null, // Confidentiality: Protected cases can only be opened if the citizen already holds the Tracking ID
             title: `[Protected] ${c.category} - ${c.subcategory || 'Incident Report'}`,
             category: c.category,
             subcategory: c.subcategory,
@@ -773,12 +774,38 @@ class ComplaintController {
    */
   getComplaintById(req, res) {
     try {
-      const { id } = req.params;
+      const lookupKey = String(req.params.id || '').trim().replace(/^#/, '');
       const user = req.user;
-      const complaint = db.prepare('SELECT * FROM complaints WHERE id = ? OR tracking_id = ?').get(id, id);
+      const complaint = db.prepare('SELECT * FROM complaints WHERE id = ? OR tracking_id = ?').get(lookupKey, lookupKey);
 
       if (!complaint) {
         return res.status(404).json({ error: 'Complaint not found' });
+      }
+
+      const isOwner = user && (String(complaint.citizen_id) === String(user.id));
+      const isOfficer = user && (user.role === 'officer' || user.role === 'field_officer') &&
+        (String(complaint.officer_id) === String(user.id) || String(complaint.department_id) === String(user.department_id) || !complaint.department_id);
+      const isAdmin = user && user.role === 'admin';
+      const isAuthority = Boolean(isOfficer || isAdmin);
+      const canAccessEvidence = Boolean(isAuthority || isOwner);
+
+      const isProtected = Boolean(
+        complaint.is_crime === 1 ||
+        complaint.is_crime === true ||
+        complaint.is_sensitive === 1 ||
+        complaint.is_sensitive === true ||
+        ['Police & Law Enforcement', 'Cyber Crime', 'Women & Child Safety'].includes(complaint.category)
+      );
+      const matchedByTrackingId = Boolean(
+        complaint.tracking_id &&
+        String(complaint.tracking_id).trim().toLowerCase() === lookupKey.toLowerCase()
+      );
+
+      // Protect sensitive cases from public numeric ID access; require official Tracking ID or authorized account
+      if (isProtected && !canAccessEvidence && !matchedByTrackingId) {
+        return res.status(403).json({
+          error: 'Protected Case: Full details are restricted in the public feed. Enter the confidential Tracking ID (e.g. CMP-2026-XXXXX) in Track Status or sign in.'
+        });
       }
 
       const timeline = db.prepare('SELECT * FROM complaint_timeline WHERE complaint_id = ?').all(complaint.id);
@@ -789,15 +816,6 @@ class ComplaintController {
       // Fetch Evidence Items and AI Visual Analyses
       const evidenceList = db.getEvidenceByComplaintId(complaint.id);
       const visualAnalyses = db.getVisualAnalysisByComplaintId(complaint.id);
-
-      // Check RBAC permissions: Evidence is strictly confidential and never displayed to the general public.
-      // It is only given to the designated Complaint Authority (Department/Field Officer, Admin) and the filing citizen.
-      const isOwner = user && (String(complaint.citizen_id) === String(user.id));
-      const isOfficer = user && (user.role === 'officer' || user.role === 'field_officer') &&
-        (String(complaint.officer_id) === String(user.id) || String(complaint.department_id) === String(user.department_id) || !complaint.department_id);
-      const isAdmin = user && user.role === 'admin';
-      const isAuthority = Boolean(isOfficer || isAdmin);
-      const canAccessEvidence = Boolean(isAuthority || isOwner);
 
       // Evidence Protection Protocol: Redact evidence photos/videos for any public or unauthorized viewer
       const hasEvidence = (evidenceList && evidenceList.length > 0) || Boolean(complaint.image_url);
@@ -1044,6 +1062,9 @@ class ComplaintController {
         complaints = complaints.filter(c => new Date(c.created_at) <= toDate);
       }
 
+      // Automatically exclude complaints resolved >= 3 months ago from map view
+      complaints = filterActiveMapComplaints(complaints);
+
       // Map to safe GIS points
       const points = complaints
         .filter(c => c.latitude && c.longitude && Math.abs(c.latitude) > 0.1)
@@ -1164,6 +1185,9 @@ class ComplaintController {
         const toDate = new Date(dTo);
         complaints = complaints.filter(c => new Date(c.created_at) <= toDate);
       }
+
+      // Automatically exclude complaints resolved >= 3 months ago from heatmap view
+      complaints = filterActiveMapComplaints(complaints);
 
       // Filter real coordinates and compute density weights
       const points = complaints

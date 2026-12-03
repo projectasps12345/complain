@@ -1,5 +1,6 @@
 const db = require('../models/db');
 const mlClient = require('../services/mlClient');
+const { filterActiveMapComplaints } = require('../utils/mapVisibility');
 
 class AnalyticsController {
   /**
@@ -267,6 +268,9 @@ class AnalyticsController {
           return new Date(c.created_at) >= cutoff;
         });
       }
+
+      // Automatically exclude complaints resolved >= 3 months ago from GIS heatmap
+      complaints = filterActiveMapComplaints(complaints);
 
       const validComplaints = complaints.filter(c => c.latitude && c.longitude && Math.abs(c.latitude) > 0.1);
 
