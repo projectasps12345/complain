@@ -1037,14 +1037,14 @@ class RelationalStorage {
       const mongoose = require('mongoose');
       if (mongoose.connection.readyState === 1) {
         const mongoModels = require('./mongo');
-        mongoModels.Complaint?.deleteOne({ id: cid }).catch(() => {});
-        mongoModels.ComplaintHistory?.deleteMany({ complaint_id: cid }).catch(() => {});
-        mongoModels.Feedback?.deleteMany({ complaint_id: cid }).catch(() => {});
-        mongoModels.Evidence?.deleteMany({ complaint_id: cid }).catch(() => {});
-        mongoModels.AiPrediction?.deleteMany({ complaint_id: cid }).catch(() => {});
-        mongoModels.VisualAnalysis?.deleteMany({ complaint_id: cid }).catch(() => {});
-        mongoModels.EvidenceAuditLog?.deleteMany({ complaint_id: cid }).catch(() => {});
-        mongoModels.Notification?.deleteMany({ link: expectedLink }).catch(() => {});
+        mongoModels.Complaint?.deleteOne({ id: cid }).catch(() => { });
+        mongoModels.ComplaintHistory?.deleteMany({ complaint_id: cid }).catch(() => { });
+        mongoModels.Feedback?.deleteMany({ complaint_id: cid }).catch(() => { });
+        mongoModels.Evidence?.deleteMany({ complaint_id: cid }).catch(() => { });
+        mongoModels.AiPrediction?.deleteMany({ complaint_id: cid }).catch(() => { });
+        mongoModels.VisualAnalysis?.deleteMany({ complaint_id: cid }).catch(() => { });
+        mongoModels.EvidenceAuditLog?.deleteMany({ complaint_id: cid }).catch(() => { });
+        mongoModels.Notification?.deleteMany({ link: expectedLink }).catch(() => { });
       }
     } catch (e) {
       // silent catch when running locally without MongoDB
