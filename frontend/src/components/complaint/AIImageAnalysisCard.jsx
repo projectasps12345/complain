@@ -1,25 +1,25 @@
 import React, { useState } from 'react';
 import { useTheme } from '../../context/ThemeContext';
-import { 
-  Eye, 
-  BrainCircuit, 
-  Sliders, 
-  Info, 
-  Shield, 
-  AlertTriangle, 
-  CheckCircle2, 
-  Layers, 
-  RefreshCw, 
-  FileText, 
-  Sparkles, 
-  Check, 
+import {
+  Eye,
+  BrainCircuit,
+  Sliders,
+  Info,
+  Shield,
+  AlertTriangle,
+  CheckCircle2,
+  Layers,
+  RefreshCw,
+  FileText,
+  Sparkles,
+  Check,
   Copy,
   ExternalLink
 } from 'lucide-react';
 
-export default function AIImageAnalysisCard({ 
-  analysis, 
-  loading = false, 
+export default function AIImageAnalysisCard({
+  analysis,
+  loading = false,
   previewUrl = null,
   fusedPriority = null,
   onReanalyze = null,
@@ -32,29 +32,33 @@ export default function AIImageAnalysisCard({
   // 1. Loading State
   if (loading) {
     return (
-      <div 
-        className="glass-card" 
-        style={{ 
-          padding: '24px', 
-          borderRadius: '12px',
-          border: '1px solid rgba(14, 165, 233, 0.4)',
-          background: isDark ? 'var(--bg-surface-elevated, #1e293b)' : '#ffffff',
-          boxShadow: '0 4px 18px rgba(14, 165, 233, 0.08)',
-          textAlign: 'center'
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '12px', marginBottom: '8px' }}>
-          <div className="spin-animation">
-            <BrainCircuit size={28} color="var(--accent-cyan, #00f0ff)" />
+      <div className="glass-card ai-image-loading-card" role="status" aria-live="polite">
+        <div className="ai-image-loading-inner">
+          <div className="ai-image-loader-orb" aria-hidden="true">
+            <span className="ai-image-loader-ring" />
+            <span className="ai-image-loader-ring-secondary" />
+            <span className="ai-image-loader-core">
+              <Sparkles size={16} />
+            </span>
           </div>
-          <div style={{ textAlign: 'left' }}>
-            <div style={{ fontWeight: 700, color: 'var(--text-primary, #0f172a)', fontSize: '1.02rem' }}>
-              Gemini Vision AI Analyzing Evidence...
+
+          <div className="ai-image-loading-copy">
+            <div className="ai-image-loading-title">
+              <span>AI is analyzing the image</span>
+              <span className="ai-image-loading-dots" aria-hidden="true">
+                <span />
+                <span />
+                <span />
+              </span>
             </div>
-            <div style={{ fontSize: '0.80rem', color: 'var(--text-muted, #64748b)', marginTop: '2px' }}>
-              Detecting civic incident, department classification & localizing blue bounding boxes
+            <div className="ai-image-loading-subtitle">
+              Inspecting visual evidence, detecting incident type & assessing severity...
             </div>
           </div>
+        </div>
+
+        <div className="ai-image-progress-track" aria-hidden="true">
+          <div className="ai-image-progress-bar" />
         </div>
       </div>
     );
@@ -67,51 +71,51 @@ export default function AIImageAnalysisCard({
   try {
     // 2. Normalize Structured Schema (Section 6 + Legacy Fallbacks)
     const incidentData = analysis.incident || {};
-    const detectedIncident = incidentData.detected_incident || 
-      analysis.category_prediction?.category || 
-      analysis.detected_incident || 
+    const detectedIncident = incidentData.detected_incident ||
+      analysis.category_prediction?.category ||
+      analysis.detected_incident ||
       'Civic Problem Identified';
 
-    const visualDept = incidentData.visual_category || 
-      analysis.category_prediction?.department || 
-      analysis.predicted_category || 
+    const visualDept = incidentData.visual_category ||
+      analysis.category_prediction?.department ||
+      analysis.predicted_category ||
       'UNKNOWN';
 
-    const visualSubcat = incidentData.visual_subcategory || 
-      analysis.category_prediction?.subcategory || 
-      analysis.predicted_subcategory || 
+    const visualSubcat = incidentData.visual_subcategory ||
+      analysis.category_prediction?.subcategory ||
+      analysis.predicted_subcategory ||
       'General';
 
-    const rawConf = incidentData.category_confidence ?? 
-      analysis.category_prediction?.confidence ?? 
-      analysis.model_confidence ?? 
+    const rawConf = incidentData.category_confidence ??
+      analysis.category_prediction?.confidence ??
+      analysis.model_confidence ??
       0.92;
     const confidencePct = `${Math.round(rawConf * 100)}%`;
 
-    const classificationStatus = incidentData.classification_status || 
+    const classificationStatus = incidentData.classification_status ||
       (visualDept !== 'UNKNOWN' && visualDept !== 'INSUFFICIENT_VISUAL_EVIDENCE' ? 'CLASSIFIED' : 'UNCERTAIN');
 
     // Scene & Evidence
     const sceneData = analysis.scene || {};
-    const sceneDescription = sceneData.description || 
-      analysis.scene_analysis?.scene_description || 
-      analysis.image_overview?.description || 
+    const sceneDescription = sceneData.description ||
+      analysis.scene_analysis?.scene_description ||
+      analysis.image_overview?.description ||
       'Photographic evidence captured for municipal verification.';
 
-    const sceneType = sceneData.scene_type || 
-      analysis.scene_analysis?.scene_type || 
+    const sceneType = sceneData.scene_type ||
+      analysis.scene_analysis?.scene_type ||
       'Civic Infrastructure';
 
     const evidenceData = analysis.evidence || {};
-    const rawDirectObs = evidenceData.direct_observations || 
+    const rawDirectObs = evidenceData.direct_observations ||
       (Array.isArray(analysis.visual_findings) ? analysis.visual_findings.map(f => typeof f === 'object' ? f.observation : f) : []);
     const directObservations = rawDirectObs.slice(0, 5);
 
-    const possibleInterpretations = evidenceData.possible_interpretations || 
+    const possibleInterpretations = evidenceData.possible_interpretations ||
       (Array.isArray(analysis.possible_interpretations) ? analysis.possible_interpretations.map(p => typeof p === 'object' ? p.interpretation : p) : []);
 
     // Suggested Description
-    const suggestedDescription = analysis.suggested_description || 
+    const suggestedDescription = analysis.suggested_description ||
       `A civic condition regarding ${detectedIncident} is observable in the photographic evidence. Kindly inspect the site and arrange for necessary municipal repair and maintenance.`;
 
     // Quality & Severity
@@ -127,7 +131,7 @@ export default function AIImageAnalysisCard({
 
     // Review Notice
     const reviewData = analysis.review || {};
-    const needsReview = reviewData.human_review_required ?? 
+    const needsReview = reviewData.human_review_required ??
       (analysis.review_status !== 'AUTO_CLEARED' || visualDept === 'UNKNOWN');
     const reviewReasons = reviewData.review_reasons || [];
 
@@ -199,7 +203,7 @@ export default function AIImageAnalysisCard({
     };
 
     return (
-      <div 
+      <div
         className="visual-evidence-panel"
         style={{
           borderRadius: '12px',
@@ -216,7 +220,7 @@ export default function AIImageAnalysisCard({
           height: '3px',
           background: 'linear-gradient(90deg, #00f0ff, #0284c7, #10b981)'
         }} />
-        
+
 
 
         {/* 1. HEADER */}

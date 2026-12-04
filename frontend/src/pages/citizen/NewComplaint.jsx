@@ -542,6 +542,10 @@ export default function NewComplaint({ setCurrentRoute, setSelectedComplaintId }
         formData.append('visual_analysis_data', JSON.stringify(visualAnalysis));
       }
 
+      if (mlPreview && (mlPreview.summary?.primaryDepartment || mlPreview.category_prediction?.category)) {
+        formData.append('ml_preview_data', JSON.stringify(mlPreview));
+      }
+
       // Normalized location attributes
       formData.append('state', locationData.state || 'West Bengal');
       if (locationData.district_id) formData.append('district_id', locationData.district_id);

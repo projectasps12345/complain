@@ -116,6 +116,7 @@ class DirectVisionService {
       'gemini-flash-lite-latest',
       'gemini-3.5-flash'
     ];
+    this.visionCooldownUntil = 0;
   }
 
   getApiKey() {
@@ -155,66 +156,76 @@ class DirectVisionService {
       return null;
     }
 
-    // 2. Cascade through available Gemini Flash models using native fetch
-    for (const model of this.models) {
-      try {
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
-        const payload = {
-          contents: [
+    if (Date.now() < this.visionCooldownUntil) {
+      return null;
+    }
+
+    const basePayload = {
+      contents: [
+        {
+          parts: [
             {
-              parts: [
-                {
-                  text: `${SYSTEM_PROMPT}\n\nInspect ONLY what is physically visible inside this image. Do NOT guess or invent issues not visible in the photograph.`
-                },
-                {
-                  inline_data: {
-                    mime_type: 'image/jpeg',
-                    data: cleanBase64
-                  }
-                }
-              ]
+              text: `${SYSTEM_PROMPT}\n\nInspect ONLY what is physically visible inside this image. Do NOT guess or invent issues not visible in the photograph.`
+            },
+            {
+              inline_data: {
+                mime_type: 'image/jpeg',
+                data: cleanBase64
+              }
             }
-          ],
-          generationConfig: {
-            responseMimeType: 'application/json',
-            temperature: 0.1
-          }
-        };
+          ]
+        }
+      ],
+      generationConfig: {
+        responseMimeType: 'application/json',
+        temperature: 0.1
+      }
+    };
 
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 9000);
-
+    // 2. Race top Gemini Flash models in parallel with a tight 5s timeout instead of waiting sequentially (up to 36s)
+    const callModel = async (model) => {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 5000);
+      try {
         const response = await fetch(url, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
+          body: JSON.stringify(basePayload),
           signal: controller.signal
         });
-
         clearTimeout(timeoutId);
 
         if (!response.ok) {
           const errData = await response.json().catch(() => ({}));
-          console.warn(`[DirectVisionService] Model ${model} returned ${response.status}:`, errData?.error?.message || response.statusText);
-          continue;
+          const msg = errData?.error?.message || response.statusText;
+          console.warn(`[DirectVisionService] Model ${model} returned ${response.status}:`, msg);
+          throw new Error(msg);
         }
 
         const data = await response.json();
         const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+        if (!text) throw new Error('Empty vision response');
 
-        if (text) {
-          const parsed = this.parseJsonSafely(text);
-          if (parsed && (parsed.department || parsed.detected_incident)) {
-            return this.buildStandardResponse(parsed, model, textCategory);
-          }
+        const parsed = this.parseJsonSafely(text);
+        if (!parsed || (!parsed.department && !parsed.detected_incident)) {
+          throw new Error('Malformed vision JSON');
         }
+        return this.buildStandardResponse(parsed, model, textCategory);
       } catch (err) {
+        clearTimeout(timeoutId);
         console.warn(`[DirectVisionService] Model ${model} request error:`, err.message);
-        continue;
+        throw err;
       }
-    }
+    };
 
-    return null;
+    try {
+      return await Promise.any(this.models.map(callModel));
+    } catch (_) {
+      // Brief cooldown if all vision models fail/throttle simultaneously
+      this.visionCooldownUntil = Date.now() + 20000;
+      return null;
+    }
   }
 
   parseJsonSafely(str) {

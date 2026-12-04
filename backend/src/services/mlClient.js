@@ -3,6 +3,26 @@ const path = require('path');
 const axios = require('axios');
 
 const ML_SERVICE_URL = process.env.ML_SERVICE_URL || 'http://127.0.0.1:8000';
+const ML_OFFLINE_COOLDOWN_MS = 15000;
+let mlServiceUnavailableUntil = 0;
+
+function isMlServiceAvailable() {
+  return Date.now() >= mlServiceUnavailableUntil;
+}
+
+function noteMlServiceError(err) {
+  const code = err?.code || '';
+  const msg = String(err?.message || '');
+  if (
+    code === 'ECONNREFUSED' ||
+    code === 'ENOTFOUND' ||
+    code === 'ECONNRESET' ||
+    code === 'ECONNABORTED' ||
+    /ECONNREFUSED|timeout|ETIMEDOUT/i.test(msg)
+  ) {
+    mlServiceUnavailableUntil = Date.now() + ML_OFFLINE_COOLDOWN_MS;
+  }
+}
 
 // Comprehensive 30-Department Category Keywords with Subcategories & Taxonomies
 const CATEGORY_TAXONOMY = {
@@ -755,58 +775,63 @@ class MLClient {
     let baseResult = null;
     let isFromMLService = false;
 
-    try {
-      const response = await axios.post(`${ML_SERVICE_URL}/predict/all`, data, { timeout: 6000 });
-      // Enrich response with impact score, root causes, and emergency analysis
-      const localEnrichment = localPredictAll(data);
-      const resolvedCatRaw = response.data.summary?.primaryDepartment || response.data.summary?.category || response.data.category_prediction?.predicted_category || 'Public Grievance / General Administration';
-      const resolvedCat = resolvedCatRaw === 'Education - Schools' ? 'Education – Schools' : resolvedCatRaw;
-      const isUncertain = resolvedCat === 'CLASSIFICATION_UNCERTAIN';
-      const catTax = !isUncertain ? (CATEGORY_TAXONOMY[resolvedCat] || null) : null;
-      const rootCause = {
-        category: isUncertain ? 'General Review' : resolvedCat,
-        subcategory: response.data.summary?.subcategory || response.data.category_prediction?.predicted_subcategory || 'Pending Classification',
-        possible_causes: isUncertain 
-          ? ['Complaint details awaiting preliminary administrative review', 'Specific physical or domain indicators to be verified with citizen']
-          : (catTax?.causes || localEnrichment.root_cause_analysis.possible_causes),
-        recommended_actions: isUncertain
-          ? ['Contact citizen to clarify specific nature of grievance before department dispatch']
-          : (catTax?.actions || localEnrichment.root_cause_analysis.recommended_actions)
-      };
+    if (isMlServiceAvailable()) {
+      try {
+        const response = await axios.post(`${ML_SERVICE_URL}/predict/all`, data, { timeout: 3000 });
+        // Enrich response with impact score, root causes, and emergency analysis
+        const localEnrichment = localPredictAll(data);
+        const resolvedCatRaw = response.data.summary?.primaryDepartment || response.data.summary?.category || response.data.category_prediction?.predicted_category || 'Public Grievance / General Administration';
+        const resolvedCat = resolvedCatRaw === 'Education - Schools' ? 'Education – Schools' : resolvedCatRaw;
+        const isUncertain = resolvedCat === 'CLASSIFICATION_UNCERTAIN';
+        const catTax = !isUncertain ? (CATEGORY_TAXONOMY[resolvedCat] || null) : null;
+        const rootCause = {
+          category: isUncertain ? 'General Review' : resolvedCat,
+          subcategory: response.data.summary?.subcategory || response.data.category_prediction?.predicted_subcategory || 'Pending Classification',
+          possible_causes: isUncertain 
+            ? ['Complaint details awaiting preliminary administrative review', 'Specific physical or domain indicators to be verified with citizen']
+            : (catTax?.causes || localEnrichment.root_cause_analysis.possible_causes),
+          recommended_actions: isUncertain
+            ? ['Contact citizen to clarify specific nature of grievance before department dispatch']
+            : (catTax?.actions || localEnrichment.root_cause_analysis.recommended_actions)
+        };
 
-      baseResult = {
-        ...response.data,
-        impact_assessment: localEnrichment.impact_assessment,
-        root_cause_analysis: rootCause,
-        emergency_analysis: {
-          ...localEnrichment.emergency_analysis,
-          is_emergency: Boolean(response.data.summary?.is_emergency || localEnrichment.emergency_analysis?.is_emergency),
-          guidance: response.data.summary?.emergency_guidance?.advisory || localEnrichment.emergency_analysis?.guidance
-        },
-        summary: {
-          ...response.data.summary,
-          primaryDepartment: resolvedCat,
-          category: resolvedCat,
-          department: resolvedCat,
-          secondaryDepartments: response.data.summary?.secondaryDepartments || [],
-          requiresHumanReview: response.data.summary?.requiresHumanReview !== undefined ? response.data.summary.requiresHumanReview : localEnrichment.summary.requiresHumanReview,
-          incidentType: response.data.summary?.incidentType || localEnrichment.summary.incidentType,
-          causeKnown: response.data.summary?.causeKnown !== undefined ? response.data.summary.causeKnown : localEnrichment.summary.causeKnown,
-          reason: response.data.summary?.reason || localEnrichment.summary.reason,
-          impact_score: localEnrichment.impact_assessment.score,
-          impact_label: localEnrichment.impact_assessment.label,
-          modelVersion: response.data.summary?.modelVersion || 'civicpulse-ml-v2.0-30dept'
-        }
-      };
-      isFromMLService = true;
-    } catch (err) {
-      // Fallback seamlessly to enhanced built-in local engine
-      console.warn('[MLClient] /predict/all fallback triggered:', err.message);
+        baseResult = {
+          ...response.data,
+          impact_assessment: localEnrichment.impact_assessment,
+          root_cause_analysis: rootCause,
+          emergency_analysis: {
+            ...localEnrichment.emergency_analysis,
+            is_emergency: Boolean(response.data.summary?.is_emergency || localEnrichment.emergency_analysis?.is_emergency),
+            guidance: response.data.summary?.emergency_guidance?.advisory || localEnrichment.emergency_analysis?.guidance
+          },
+          summary: {
+            ...response.data.summary,
+            primaryDepartment: resolvedCat,
+            category: resolvedCat,
+            department: resolvedCat,
+            secondaryDepartments: response.data.summary?.secondaryDepartments || [],
+            requiresHumanReview: response.data.summary?.requiresHumanReview !== undefined ? response.data.summary.requiresHumanReview : localEnrichment.summary.requiresHumanReview,
+            incidentType: response.data.summary?.incidentType || localEnrichment.summary.incidentType,
+            causeKnown: response.data.summary?.causeKnown !== undefined ? response.data.summary.causeKnown : localEnrichment.summary.causeKnown,
+            reason: response.data.summary?.reason || localEnrichment.summary.reason,
+            impact_score: localEnrichment.impact_assessment.score,
+            impact_label: localEnrichment.impact_assessment.label,
+            modelVersion: response.data.summary?.modelVersion || 'civicpulse-ml-v2.0-30dept'
+          }
+        };
+        isFromMLService = true;
+      } catch (err) {
+        noteMlServiceError(err);
+        // Fallback seamlessly to enhanced built-in local engine
+        console.warn('[MLClient] /predict/all fallback triggered:', err.message);
+        baseResult = localPredictAll(data);
+      }
+    } else {
       baseResult = localPredictAll(data);
     }
 
     // Stage 2: Hybrid Generative AI Classification, Priority Reasoning & Justification
-    // Activates automatically for untrained/uncertain/low-confidence cases, offline ML fallback, or forced AI verification
+    // Activates only for uncertain/low-confidence cases or explicitly requested AI justification
     const deptCat = baseResult.summary?.primaryDepartment || 'CLASSIFICATION_UNCERTAIN';
     const deptConf = Number(baseResult.summary?.departmentConfidence ?? 0);
     const prioConf = Number(baseResult.summary?.priority_confidence ?? baseResult.priority_prediction?.confidence ?? 0);
@@ -814,10 +839,9 @@ class MLClient {
       data.enable_ai_reasoning !== false &&
       (data.text || '').trim().length >= 8 &&
       (
-        !isFromMLService ||
         deptCat === 'CLASSIFICATION_UNCERTAIN' ||
-        deptConf < 0.86 ||
-        prioConf < 0.90 ||
+        deptConf < 0.78 ||
+        prioConf < 0.75 ||
         Boolean(baseResult.summary?.requiresHumanReview) ||
         Boolean(data.force_ai_reasoning)
       )
@@ -937,6 +961,11 @@ class MLClient {
     return { message: 'Metrics unavailable until ML service or trained metrics file is present.' };
   }
 
+  checkLocalDuplicatesOnly(data) {
+    const localRes = localPredictAll(data);
+    return localRes.duplicate_detection;
+  }
+
   calculateImpactScore(affectedCount, locationType, severity, isEmergency) {
     return calculateImpactScore(affectedCount, locationType, severity, isEmergency);
   }
@@ -961,8 +990,11 @@ class MLClient {
       console.warn('Direct Vision Service failed, trying ML microservice:', directErr.message);
     }
 
-    // 2. Secondary fallback: Remote Python ML microservice
+    // 2. Secondary fallback: Remote Python ML microservice (skipped when offline cooldown active)
     try {
+      if (!isMlServiceAvailable()) {
+        throw new Error('ML microservice in offline cooldown');
+      }
       const response = await axios.post(`${ML_SERVICE_URL}/vision/analyze`, {
         image_url: imageUrl || null,
         image_base64: imageBase64 || null,
@@ -971,9 +1003,10 @@ class MLClient {
         text_category: textCategory || '',
         text_subcategory: textSubcategory || '',
         description: description || ''
-      }, { timeout: 35000 });
+      }, { timeout: 8000 });
       return response.data;
     } catch (err) {
+      noteMlServiceError(err);
       console.warn('Vision analysis API call failed, falling back to local fallback:', err.message);
       const explanation = 'Photographic evidence received and queued for formal officer verification.';
 
@@ -1064,6 +1097,9 @@ class MLClient {
       : (rawVisSev || null);
     const visualLabel = data.visual_label || data.detected_incident || null;
     try {
+      if (!isMlServiceAvailable()) {
+        throw new Error('ML microservice in offline cooldown');
+      }
       const response = await axios.post(`${ML_SERVICE_URL}/multimodal/evaluate`, {
         text_priority: data.text_priority || 'MEDIUM',
         text_category: data.text_category || '',
@@ -1079,9 +1115,10 @@ class MLClient {
         fraud_risk_level: data.fraud_risk_level || null,
         fraud_indicators: data.fraud_indicators || [],
         clearance_tier: data.clearance_tier || null
-      }, { timeout: 4000 });
+      }, { timeout: 2000 });
       return response.data;
     } catch (err) {
+      noteMlServiceError(err);
       const textPrio = (data.text_priority || 'MEDIUM').toUpperCase();
       const visSev = (normalizedVisSev || '').toUpperCase();
       const ranks = { LOW: 1, MEDIUM: 2, HIGH: 3, CRITICAL: 4 };

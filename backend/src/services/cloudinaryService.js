@@ -2,6 +2,20 @@ const fs = require('fs');
 const path = require('path');
 const { cloudinary, isConfigured } = require('../config/cloudinary');
 
+const CLOUDINARY_UPLOAD_TIMEOUT_MS = 4500;
+const CLOUDINARY_COOLDOWN_MS = 10 * 60 * 1000;
+let cloudinaryDisabledUntil = 0;
+
+function withTimeout(promise, ms, label = 'Cloudinary upload timed out') {
+  let timer;
+  return Promise.race([
+    promise.finally(() => clearTimeout(timer)),
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(label)), ms);
+    })
+  ]);
+}
+
 /**
  * Enterprise Cloudinary Evidence Management Service
  * Handles folder-organized uploads, asset transformations, signed URLs, and cleanup.
@@ -34,38 +48,46 @@ class CloudinaryService {
     const folder = this.getFolderPath(complaintId, folderType);
     const publicIdPrefix = path.parse(originalFilename).name.replace(/[^a-zA-Z0-9_-]/g, '_');
 
-    // 1. If Cloudinary credentials configured, upload to Cloudinary
-    if (isConfigured) {
+    // 1. If Cloudinary credentials configured and not in error/clock-skew cooldown, try Cloudinary with strict timeout
+    if (isConfigured && Date.now() >= cloudinaryDisabledUntil) {
       try {
         let uploadResult;
 
         if (Buffer.isBuffer(filePathOrBuffer)) {
           // Stream upload for buffer
-          uploadResult = await new Promise((resolve, reject) => {
-            const stream = cloudinary.uploader.upload_stream(
-              {
-                folder,
-                resource_type: resourceType,
-                public_id: `${publicIdPrefix}_${Date.now()}`,
-                tags: ['civicpulse', 'evidence', String(complaintId), ...tags],
-                overwrite: false
-              },
-              (err, result) => {
-                if (err) return reject(err);
-                resolve(result);
-              }
-            );
-            stream.end(filePathOrBuffer);
-          });
+          uploadResult = await withTimeout(
+            new Promise((resolve, reject) => {
+              const stream = cloudinary.uploader.upload_stream(
+                {
+                  folder,
+                  resource_type: resourceType,
+                  timeout: CLOUDINARY_UPLOAD_TIMEOUT_MS,
+                  public_id: `${publicIdPrefix}_${Date.now()}`,
+                  tags: ['civicpulse', 'evidence', String(complaintId), ...tags],
+                  overwrite: false
+                },
+                (err, result) => {
+                  if (err) return reject(err);
+                  resolve(result);
+                }
+              );
+              stream.end(filePathOrBuffer);
+            }),
+            CLOUDINARY_UPLOAD_TIMEOUT_MS + 500
+          );
         } else {
           // Direct file path upload
-          uploadResult = await cloudinary.uploader.upload(filePathOrBuffer, {
-            folder,
-            resource_type: resourceType,
-            public_id: `${publicIdPrefix}_${Date.now()}`,
-            tags: ['civicpulse', 'evidence', String(complaintId), ...tags],
-            overwrite: false
-          });
+          uploadResult = await withTimeout(
+            cloudinary.uploader.upload(filePathOrBuffer, {
+              folder,
+              resource_type: resourceType,
+              timeout: CLOUDINARY_UPLOAD_TIMEOUT_MS,
+              public_id: `${publicIdPrefix}_${Date.now()}`,
+              tags: ['civicpulse', 'evidence', String(complaintId), ...tags],
+              overwrite: false
+            }),
+            CLOUDINARY_UPLOAD_TIMEOUT_MS + 500
+          );
         }
 
         const isVideo = uploadResult.resource_type === 'video';
@@ -97,43 +119,36 @@ class CloudinaryService {
           optimized_url: this.getOptimizedUrl(uploadResult.public_id, { resourceType: uploadResult.resource_type })
         };
       } catch (cloudErr) {
-        // Also cleanup temporary file on failure
-        if (typeof filePathOrBuffer === 'string' && fs.existsSync(filePathOrBuffer)) {
-          try { fs.unlinkSync(filePathOrBuffer); } catch (_) {}
+        const msg = String(cloudErr?.message || '');
+        if (/stale request|timestamp|timed out|timeout|enotfound|econnrefused|401|403/i.test(msg)) {
+          cloudinaryDisabledUntil = Date.now() + CLOUDINARY_COOLDOWN_MS;
         }
-        console.error('Cloudinary API upload failed:', cloudErr.message);
-        throw new Error(`Cloudinary upload failed: ${cloudErr.message}`);
+        console.warn('[Cloudinary] Upload failed, falling back to local storage:', msg);
       }
     }
 
-    // 2. If credentials are intentionally not configured, throw explicit error
-    if (typeof filePathOrBuffer === 'string' && fs.existsSync(filePathOrBuffer)) {
-      try { fs.unlinkSync(filePathOrBuffer); } catch (_) {}
-    }
-    throw new Error('Cloudinary credentials are not configured in backend/.env. Evidence must be uploaded to Cloudinary.');
+    // 2. Reliable local uploads fallback (ensures complaint submission never stalls or fails on cloud errors)
     const uploadsDir = path.resolve(__dirname, '../../uploads');
     if (!fs.existsSync(uploadsDir)) {
       fs.mkdirSync(uploadsDir, { recursive: true });
     }
 
+    const safeOriginal = path.basename(originalFilename || 'evidence').replace(/[^a-zA-Z0-9._-]/g, '_');
     let destFilename = '';
     let finalPath = '';
     let fileSize = 0;
 
     if (Buffer.isBuffer(filePathOrBuffer)) {
-      destFilename = `evidence-${Date.now()}-${originalFilename}`;
+      destFilename = `evidence-${Date.now()}-${Math.floor(Math.random() * 10000)}-${safeOriginal}`;
       finalPath = path.join(uploadsDir, destFilename);
       fs.writeFileSync(finalPath, filePathOrBuffer);
       fileSize = filePathOrBuffer.length;
     } else if (typeof filePathOrBuffer === 'string') {
-      if (filePathOrBuffer.startsWith(uploadsDir)) {
-        finalPath = filePathOrBuffer;
-        destFilename = path.basename(filePathOrBuffer);
-      } else {
-        destFilename = `evidence-${Date.now()}-${path.basename(filePathOrBuffer)}`;
-        finalPath = path.join(uploadsDir, destFilename);
-        fs.copyFileSync(filePathOrBuffer, finalPath);
-      }
+      const extFromPath = path.extname(safeOriginal) || path.extname(filePathOrBuffer) || '.jpg';
+      const baseStem = path.parse(safeOriginal).name || 'evidence';
+      destFilename = `evidence-${Date.now()}-${Math.floor(Math.random() * 10000)}-${baseStem}${extFromPath}`;
+      finalPath = path.join(uploadsDir, destFilename);
+      fs.copyFileSync(filePathOrBuffer, finalPath);
       if (fs.existsSync(finalPath)) {
         fileSize = fs.statSync(finalPath).size;
       }
@@ -193,12 +208,20 @@ class CloudinaryService {
     }
   }
 
+  resolveLocalOrRaw(publicId) {
+    if (!publicId) return publicId;
+    if (publicId.startsWith('local_civicpulse_')) {
+      return `/uploads/${publicId.replace('local_civicpulse_', '')}`;
+    }
+    return publicId;
+  }
+
   /**
    * Generates optimized delivery URL with automatic format and quality (f_auto, q_auto)
    */
   getOptimizedUrl(publicId, options = {}) {
     if (!publicId || publicId.startsWith('local_') || publicId.startsWith('http')) {
-      return publicId;
+      return this.resolveLocalOrRaw(publicId);
     }
     if (!isConfigured) return publicId;
 
@@ -224,7 +247,7 @@ class CloudinaryService {
    */
   getThumbnailUrl(publicId, options = {}) {
     if (!publicId || publicId.startsWith('local_') || publicId.startsWith('http')) {
-      return publicId;
+      return this.resolveLocalOrRaw(publicId);
     }
     if (!isConfigured) return publicId;
 
@@ -244,7 +267,7 @@ class CloudinaryService {
    */
   getBlurredUrl(publicId, options = {}) {
     if (!publicId || publicId.startsWith('local_') || publicId.startsWith('http')) {
-      return publicId;
+      return this.resolveLocalOrRaw(publicId);
     }
     if (!isConfigured) return publicId;
 
@@ -263,7 +286,7 @@ class CloudinaryService {
    */
   generateSignedUrl(publicId, options = {}) {
     if (!publicId || publicId.startsWith('local_') || publicId.startsWith('http')) {
-      return publicId;
+      return this.resolveLocalOrRaw(publicId);
     }
     if (!isConfigured) return publicId;
 

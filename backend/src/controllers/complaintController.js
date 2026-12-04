@@ -212,7 +212,19 @@ class ComplaintController {
       // 1. Get active complaints for duplicate detection
       const activeComplaints = db.prepare('SELECT * FROM complaints WHERE status NOT IN (?, ?)').all('Resolved', 'Rejected');
 
-      // 2. Query ML Microservice for Category, Priority, Duplicate, and Resolution Days
+      // 2. Gather uploaded files early so ML routing and evidence uploads can execute concurrently
+      let rawFiles = [];
+      if (req.files) {
+        if (Array.isArray(req.files)) rawFiles = req.files;
+        else {
+          if (req.files.evidence) rawFiles = rawFiles.concat(req.files.evidence);
+          if (req.files.image) rawFiles = rawFiles.concat(req.files.image);
+        }
+      } else if (req.file) {
+        rawFiles = [req.file];
+      }
+
+      const trackingId = `CMP-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`;
       const lat = Number(latitude) || 22.7230;
       const lng = Number(longitude) || 88.4800;
 
@@ -227,7 +239,7 @@ class ComplaintController {
         police_station: police_station || ''
       };
 
-      const mlRes = await mlClient.predictAll({
+      const mlInputPayload = {
         title: title || '',
         text: `${title || ''} ${description}`,
         latitude: lat,
@@ -237,9 +249,90 @@ class ComplaintController {
         ward: ward || gram_panchayat || (municipality ? `${municipality} Zone` : (district ? `${district} Sector` : '')),
         affected_count: Number(affected_count) || 50,
         is_emergency: Boolean(manualEmergency),
-        force_ai_reasoning: true,
+        force_ai_reasoning: false,
         existing_complaints: activeComplaints
-      });
+      };
+
+      // Reuse already-computed Step-2 ML preview when available so Submit & Route avoids redundant LLM waits
+      let clientMlPreview = null;
+      if (req.body.ml_preview_data) {
+        try {
+          const parsedMl = typeof req.body.ml_preview_data === 'string'
+            ? JSON.parse(req.body.ml_preview_data)
+            : req.body.ml_preview_data;
+          const previewDept = parsedMl?.summary?.primaryDepartment || parsedMl?.category_prediction?.category;
+          if (parsedMl && previewDept && previewDept !== 'CLASSIFICATION_UNCERTAIN' && parsedMl.priority_prediction) {
+            clientMlPreview = parsedMl;
+          }
+        } catch (_) { }
+      }
+
+      // Extract client-side visual analysis & scene description early so Vision AI runs in parallel when missing
+      let clientAnalysis = null;
+      if (req.body.visual_analysis_data) {
+        try {
+          clientAnalysis = typeof req.body.visual_analysis_data === 'string'
+            ? JSON.parse(req.body.visual_analysis_data)
+            : req.body.visual_analysis_data;
+        } catch (_) { }
+      }
+
+      // Extract first image buffer cleanly before concurrent upload moves/unlinks temp files
+      let firstImageBufferBase64 = null;
+      for (const file of rawFiles) {
+        if (file && file.path && fs.existsSync(file.path) && !firstImageBufferBase64) {
+          const v = upload.validateUploadedFile(file);
+          if (v.valid && !v.isVideo) {
+            try {
+              firstImageBufferBase64 = fs.readFileSync(file.path).toString('base64');
+            } catch (_) { }
+          }
+        }
+      }
+
+      const mlPromise = clientMlPreview
+        ? Promise.resolve({
+            ...clientMlPreview,
+            duplicate_detection: mlClient.checkLocalDuplicatesOnly(mlInputPayload),
+            resolution_prediction: clientMlPreview.resolution_prediction || { estimated_days: 3.0 }
+          })
+        : mlClient.predictAll(mlInputPayload);
+
+      const uploadTagCategory = (manualCategory && manualCategory !== 'AI Auto Detect' && manualCategory !== 'Auto-Detect with AI')
+        ? manualCategory
+        : (clientMlPreview?.summary?.primaryDepartment || 'complaint');
+
+      const uploadPromise = Promise.all(
+        rawFiles.map(async (file) => {
+          const validation = upload.validateUploadedFile(file);
+          if (!validation.valid) return null;
+          const isVideo = validation.isVideo;
+          const uploadRes = await cloudinaryService.uploadEvidence(file.path, {
+            complaintId: trackingId,
+            folderType: isVideo ? 'videos' : 'images',
+            resourceType: isVideo ? 'video' : 'image',
+            originalFilename: file.originalname,
+            tags: ['complaint', uploadTagCategory]
+          });
+          return { file, uploadRes, isVideo };
+        })
+      );
+
+      const visionPromise = (!clientAnalysis && firstImageBufferBase64)
+        ? mlClient.analyzeVisualEvidence({
+            imageBase64: firstImageBufferBase64,
+            imageUrl: null,
+            textCategory: uploadTagCategory,
+            textSubcategory: manualSubcategory || 'General Issue',
+            description: description.trim(),
+            title: title || ''
+          }).catch((visErr) => {
+            console.warn('Initial visual analysis failed:', visErr.message);
+            return null;
+          })
+        : Promise.resolve(null);
+
+      const [mlRes, rawUploadResults, prefetchedVision] = await Promise.all([mlPromise, uploadPromise, visionPromise]);
 
       const predictedCategory = mlRes.summary?.primaryDepartment || mlRes.category_prediction?.category || 'CLASSIFICATION_UNCERTAIN';
       const predictedSubcategory = mlRes.category_prediction?.subcategory || mlRes.summary?.subcategory || 'General Issue';
@@ -265,44 +358,24 @@ class ComplaintController {
       }
 
       const slaHours = isEmergencyDetected ? 24 : (mlRes.priority_prediction.sla_hours || 72);
-      const predictedDays = mlRes.resolution_prediction.estimated_days || 3.0;
+      const predictedDays = mlRes.resolution_prediction?.estimated_days || 3.0;
 
-      const isDup = mlRes.duplicate_detection.is_duplicate ? 1 : 0;
-      const dupMatchId = mlRes.duplicate_detection.matched_complaint_id;
-      const dupSim = mlRes.duplicate_detection.max_similarity || 0;
+      const isDup = mlRes.duplicate_detection?.is_duplicate ? 1 : 0;
+      const dupMatchId = mlRes.duplicate_detection?.matched_complaint_id || null;
+      const dupSim = mlRes.duplicate_detection?.max_similarity || 0;
 
       // 3. Department & Officer Auto-Assignment with Location Jurisdiction
       let departmentId = assignmentService.getDepartmentForCategory(finalCategory, locationContext);
       let officerId = assignmentService.findBestOfficer(departmentId, locationContext);
 
-      // Tracking ID: CMP-{Year}-{Random 5 digits}
-      const trackingId = `CMP-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`;
-
-      // 4. Multi-File Cloudinary Evidence Processing
-      let rawFiles = [];
-      if (req.files) {
-        if (Array.isArray(req.files)) rawFiles = req.files;
-        else {
-          if (req.files.evidence) rawFiles = rawFiles.concat(req.files.evidence);
-          if (req.files.image) rawFiles = rawFiles.concat(req.files.image);
-        }
-      } else if (req.file) {
-        rawFiles = [req.file];
-      }
-
-      const uploadedEvidenceItems = [];
+      const uploadedEvidenceItems = rawUploadResults.filter(Boolean);
       let primaryImageUrl = req.body.image_url || null;
-      let primaryVisualAnalysis = null;
-
-      // Extract client-side visual analysis & scene description if generated during live preview
-      let clientAnalysis = null;
-      if (req.body.visual_analysis_data) {
-        try {
-          clientAnalysis = typeof req.body.visual_analysis_data === 'string'
-            ? JSON.parse(req.body.visual_analysis_data)
-            : req.body.visual_analysis_data;
-        } catch (_) { }
+      for (const item of uploadedEvidenceItems) {
+        if (!item.isVideo && !primaryImageUrl) {
+          primaryImageUrl = item.uploadRes.secure_url;
+        }
       }
+      let primaryVisualAnalysis = clientAnalysis || prefetchedVision || null;
 
       let clientSceneDescription = req.body.scene_description || clientAnalysis?.scene?.description || clientAnalysis?.scene_description || clientAnalysis?.scene_analysis?.scene_description || null;
       let clientSceneType = req.body.scene_type || clientAnalysis?.scene?.scene_type || clientAnalysis?.scene_type || clientAnalysis?.scene_analysis?.scene_type || null;
@@ -323,43 +396,6 @@ class ComplaintController {
         clientDirectObservations = clientAnalysis.visual_findings.map(f => typeof f === 'object' ? f.observation : f);
       }
 
-      // Read buffer of first image before unlinking for zero-network Vision AI analysis
-      let firstImageBufferBase64 = null;
-      for (const file of rawFiles) {
-        if (file && file.path && fs.existsSync(file.path) && !firstImageBufferBase64) {
-          const v = upload.validateUploadedFile(file);
-          if (v.valid && !v.isVideo) {
-            try {
-              firstImageBufferBase64 = fs.readFileSync(file.path).toString('base64');
-            } catch (_) { }
-          }
-        }
-      }
-
-      for (const file of rawFiles) {
-        const validation = upload.validateUploadedFile(file);
-        if (validation.valid) {
-          const isVideo = validation.isVideo;
-          const uploadRes = await cloudinaryService.uploadEvidence(file.path, {
-            complaintId: trackingId,
-            folderType: isVideo ? 'videos' : 'images',
-            resourceType: isVideo ? 'video' : 'image',
-            originalFilename: file.originalname,
-            tags: ['complaint', finalCategory]
-          });
-
-          uploadedEvidenceItems.push({
-            file,
-            uploadRes,
-            isVideo
-          });
-
-          if (!isVideo && !primaryImageUrl) {
-            primaryImageUrl = uploadRes.secure_url;
-          }
-        }
-      }
-
       // Safety sweep: ensure any temporary files created by multer are completely unlinked from local disk
       for (const file of rawFiles) {
         if (file && file.path && fs.existsSync(file.path)) {
@@ -368,13 +404,11 @@ class ComplaintController {
       }
 
       // 5. AI Computer Vision & Multimodal Priority Fusion
-      if (clientAnalysis) {
-        primaryVisualAnalysis = clientAnalysis;
-      } else if (firstImageBufferBase64 || primaryImageUrl) {
+      if (!primaryVisualAnalysis && !firstImageBufferBase64 && primaryImageUrl && primaryImageUrl.startsWith('http')) {
         try {
           primaryVisualAnalysis = await mlClient.analyzeVisualEvidence({
-            imageBase64: firstImageBufferBase64 || null,
-            imageUrl: firstImageBufferBase64 ? null : primaryImageUrl,
+            imageBase64: null,
+            imageUrl: primaryImageUrl,
             textCategory: finalCategory,
             textSubcategory: finalSubcategory,
             description: description.trim(),
@@ -464,8 +498,9 @@ class ComplaintController {
       const locationLabel = village || locality || ward || municipality || block || 'West Bengal';
       const complaintTitle = title && title.trim() ? title.trim() : `${finalCategory} - ${finalSubcategory} at ${locationLabel}`;
 
-      // Insert Complaint with full normalized location hierarchy & multimodal priorities
-      const insertInfo = db.insertComplaint({
+      const createdComplaint = db.runInBatch(() => {
+        // Insert Complaint with full normalized location hierarchy & multimodal priorities
+        const insertInfo = db.insertComplaint({
         tracking_id: trackingId,
         citizen_id: citizenId,
         title: complaintTitle,
@@ -658,14 +693,15 @@ class ComplaintController {
         });
       }
 
-      notificationService.notifyAdmins({
-        title: finalPriority === 'CRITICAL' ? '🚨 Critical Complaint Filed' : 'New Civic Complaint Filed',
-        message: `#${trackingId} (${finalCategory} • ${finalPriority}) filed at ${district || 'West Bengal'}.`,
-        link: `/complaints/${newComplaintId}`,
-        type: finalPriority === 'CRITICAL' ? 'critical' : 'info'
-      });
+        notificationService.notifyAdmins({
+          title: finalPriority === 'CRITICAL' ? '🚨 Critical Complaint Filed' : 'New Civic Complaint Filed',
+          message: `#${trackingId} (${finalCategory} • ${finalPriority}) filed at ${district || 'West Bengal'}.`,
+          link: `/complaints/${newComplaintId}`,
+          type: finalPriority === 'CRITICAL' ? 'critical' : 'info'
+        });
 
-      const createdComplaint = db.prepare('SELECT * FROM complaints WHERE id = ?').get(newComplaintId);
+        return db.prepare('SELECT * FROM complaints WHERE id = ?').get(newComplaintId);
+      });
 
       res.status(201).json({
         message: 'Complaint submitted successfully',

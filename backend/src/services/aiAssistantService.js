@@ -40,6 +40,7 @@ class AIAssistantService {
     this.defaultGeminiModel = process.env.GEMINI_VISION_MODEL || 'gemini-3.5-flash-lite';
     this.defaultOpenRouterModel = 'meta-llama/llama-3.3-70b-instruct';
     this.mlServiceUrl = process.env.ML_SERVICE_URL || 'http://127.0.0.1:8000';
+    this.providerCooldownUntil = new Map();
   }
 
   normalizeCanonicalDepartment(raw) {
@@ -585,12 +586,18 @@ ${mlCategory ? `- Preliminary ML Model Output: Department="${mlCategory}" (conf=
 
 Evaluate carefully and return the JSON object.`;
 
+    const now = Date.now();
     const tryProviders = [];
     if (process.env.GEMINI_API_KEY) tryProviders.push({ provider: 'gemini', apiKey: process.env.GEMINI_API_KEY });
     if (process.env.GROQ_API_KEY) tryProviders.push({ provider: 'groq', apiKey: process.env.GROQ_API_KEY });
     if (process.env.OPENROUTER_API_KEY) tryProviders.push({ provider: 'openrouter', apiKey: process.env.OPENROUTER_API_KEY });
 
-    for (const cfg of tryProviders) {
+    const healthyProviders = tryProviders.filter(
+      cfg => (this.providerCooldownUntil.get(cfg.provider) || 0) <= now
+    );
+    if (healthyProviders.length === 0) return null;
+
+    const invokeProvider = async (cfg) => {
       try {
         let raw = null;
         let engineLabel = '';
@@ -603,7 +610,7 @@ Evaluate carefully and return the JSON object.`;
               contents: [{ parts: [{ text: `${systemPrompt}\n\n${userPrompt}` }] }],
               generationConfig: { responseMimeType: 'application/json', temperature: 0.1 }
             },
-            { timeout: 6000 }
+            { timeout: 3000 }
           );
           raw = resp.data?.candidates?.[0]?.content?.parts?.[0]?.text;
           engineLabel = `Gemini (${this.defaultGeminiModel})`;
@@ -629,18 +636,18 @@ Evaluate carefully and return the JSON object.`;
                 'Content-Type': 'application/json',
                 Authorization: `Bearer ${cfg.apiKey}`
               },
-              timeout: 4500
+              timeout: 3000
             }
           );
           raw = resp.data?.choices?.[0]?.message?.content;
           engineLabel = cfg.provider === 'openrouter' ? `OpenRouter (${modelId})` : `Groq (${modelId})`;
         }
 
-        if (!raw) continue;
+        if (!raw) throw new Error('Empty LLM response');
         const cleanJson = raw.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '');
         const match = cleanJson.match(/\{[\s\S]*\}/);
         const parsed = JSON.parse(match ? match[0] : cleanJson);
-        if (!parsed || !parsed.department) continue;
+        if (!parsed || !parsed.department) throw new Error('Missing department field');
 
         const normDept = this.normalizeCanonicalDepartment(parsed.department);
         const rawPrio = String(parsed.priority || 'MEDIUM').toUpperCase();
@@ -669,12 +676,22 @@ Evaluate carefully and return the JSON object.`;
           engine: engineLabel
         };
       } catch (err) {
+        const statusCode = err.response?.status;
+        if (statusCode && statusCode >= 400 && statusCode < 500) {
+          this.providerCooldownUntil.set(cfg.provider, Date.now() + 5 * 60 * 1000);
+        } else if (/timeout/i.test(String(err.message || ''))) {
+          this.providerCooldownUntil.set(cfg.provider, Date.now() + 15000);
+        }
         console.warn(`[AIAssistantService] ${cfg.provider} classifier failed:`, err.message);
-        continue;
+        throw err;
       }
-    }
+    };
 
-    return null;
+    try {
+      return await Promise.any(healthyProviders.map(invokeProvider));
+    } catch (_) {
+      return null;
+    }
   }
 }
 

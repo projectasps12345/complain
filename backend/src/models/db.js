@@ -50,6 +50,10 @@ class RelationalStorage {
         police_stations: 1
       }
     };
+    this._loaded = false;
+    this._lastLoadedMtimeMs = 0;
+    this._batchDepth = 0;
+    this._batchDirty = false;
     this.load();
   }
 
@@ -96,9 +100,15 @@ class RelationalStorage {
   load() {
     if (fs.existsSync(DB_FILE)) {
       try {
+        const mtimeMs = fs.statSync(DB_FILE).mtimeMs;
+        if (this._loaded && mtimeMs === this._lastLoadedMtimeMs) {
+          return;
+        }
         const raw = fs.readFileSync(DB_FILE, 'utf-8');
         const parsed = JSON.parse(raw);
         this.data = { ...this.data, ...parsed };
+        this._loaded = true;
+        this._lastLoadedMtimeMs = mtimeMs;
       } catch (e) {
         console.error('Error loading database file, initializing fresh:', e);
       }
@@ -110,10 +120,34 @@ class RelationalStorage {
   }
 
   save() {
+    if (this._batchDepth > 0) {
+      this._batchDirty = true;
+      return;
+    }
     try {
       fs.writeFileSync(DB_FILE, JSON.stringify(this.data, null, 2), 'utf-8');
+      this._loaded = true;
+      try {
+        this._lastLoadedMtimeMs = fs.statSync(DB_FILE).mtimeMs;
+      } catch (_) {}
     } catch (e) {
       console.error('Error saving database file:', e);
+    }
+  }
+
+  /**
+   * Coalesces multiple mutations inside a request into a single disk write.
+   */
+  runInBatch(fn) {
+    this._batchDepth++;
+    try {
+      return fn();
+    } finally {
+      this._batchDepth--;
+      if (this._batchDepth === 0 && this._batchDirty) {
+        this._batchDirty = false;
+        this.save();
+      }
     }
   }
 
