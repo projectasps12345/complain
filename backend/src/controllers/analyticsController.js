@@ -146,6 +146,7 @@ class AnalyticsController {
         gram_panchayat,
         gram_panchayat_id,
         village,
+        administrative_type,
         police_station,
         police_station_id,
         department_id,
@@ -217,35 +218,52 @@ class AnalyticsController {
       if (village && village !== 'All') {
         complaints = complaints.filter(c => (c.village || '').toLowerCase().includes(village.toLowerCase()));
       }
+      if (administrative_type && administrative_type !== 'ALL' && administrative_type !== 'All') {
+        const targetAdminType = administrative_type.toLowerCase();
+        complaints = complaints.filter(c => {
+          const inferredType = (c.administrative_type || (c.block && !c.municipality ? 'rural' : 'urban')).toLowerCase();
+          return inferredType === targetAdminType;
+        });
+      }
       if (police_station && police_station !== 'All') {
         complaints = complaints.filter(c => (c.police_station || '').toLowerCase().includes(police_station.toLowerCase()));
       }
       if (pincode && pincode !== 'All') {
-        complaints = complaints.filter(c => String(c.postal_code || '').trim() === String(pincode).trim());
+        complaints = complaints.filter(c => String(c.postal_code || '').trim().includes(String(pincode).trim()));
       }
       if (department_id && department_id !== 'All') {
         complaints = complaints.filter(c => c.department_id === Number(department_id));
       }
       if (category && category !== 'All') {
-        complaints = complaints.filter(c => c.category === category);
+        const normCat = category.replace(' - ', ' – ').trim().toLowerCase();
+        complaints = complaints.filter(c => (c.category || '').replace(' - ', ' – ').trim().toLowerCase() === normCat);
       }
       if (priority && priority !== 'All') {
-        complaints = complaints.filter(c => c.priority === priority);
+        complaints = complaints.filter(c => String(c.priority || '').toUpperCase() === String(priority).toUpperCase());
       }
       if (status && status !== 'All') {
-        complaints = complaints.filter(c => c.status === status);
+        const normStatus = String(status).trim().toLowerCase();
+        if (normStatus === 'pending') {
+          complaints = complaints.filter(c => ['submitted', 'verified', 'assigned'].includes(String(c.status || '').trim().toLowerCase()));
+        } else {
+          complaints = complaints.filter(c => String(c.status || '').trim().toLowerCase() === normStatus);
+        }
       }
 
-      // Date range filters
+      // Date range filters (use full-day UTC bounds for YYYY-MM-DD inputs)
       const dFrom = startDate || date_from;
       const dTo = endDate || date_to;
       if (dFrom) {
-        const fromDate = new Date(dFrom);
-        complaints = complaints.filter(c => new Date(c.created_at) >= fromDate);
+        const fromDate = new Date(/^\d{4}-\d{2}-\d{2}$/.test(dFrom) ? `${dFrom}T00:00:00.000Z` : dFrom);
+        if (!Number.isNaN(fromDate.getTime())) {
+          complaints = complaints.filter(c => new Date(c.created_at) >= fromDate);
+        }
       }
       if (dTo) {
-        const toDate = new Date(dTo);
-        complaints = complaints.filter(c => new Date(c.created_at) <= toDate);
+        const toDate = new Date(/^\d{4}-\d{2}-\d{2}$/.test(dTo) ? `${dTo}T23:59:59.999Z` : dTo);
+        if (!Number.isNaN(toDate.getTime())) {
+          complaints = complaints.filter(c => new Date(c.created_at) <= toDate);
+        }
       }
 
       // View type filter: Crime only vs Civic only
@@ -350,7 +368,25 @@ class AnalyticsController {
         };
       });
 
-      res.json({ points: heatPoints, count: heatPoints.length });
+      const crimeShieldedCount = heatPoints.filter(p => p.is_protected).length;
+      let center = null;
+      if (heatPoints.length > 0) {
+        const avgLat = heatPoints.reduce((sum, p) => sum + p.lat, 0) / heatPoints.length;
+        const avgLng = heatPoints.reduce((sum, p) => sum + p.lng, 0) / heatPoints.length;
+        center = {
+          lat: Number(avgLat.toFixed(6)),
+          lng: Number(avgLng.toFixed(6)),
+          zoom: police_station || ward || municipality ? 13 : (district || district_id ? 11 : 10)
+        };
+      }
+
+      res.json({
+        points: heatPoints,
+        count: heatPoints.length,
+        total_points: heatPoints.length,
+        crime_shielded_count: crimeShieldedCount,
+        center
+      });
     } catch (err) {
       console.error('Heatmap point error:', err);
       res.status(500).json({ error: 'Failed to fetch GIS heatmap points' });
@@ -438,20 +474,39 @@ class AnalyticsController {
    */
   getCivicHotspots(req, res) {
     try {
-      const complaints = db.prepare('SELECT * FROM complaints WHERE status != ?').all('Rejected');
+      let isAuthorizedLawEnforcement = false;
+      const authHeader = req.headers?.authorization;
+      if (authHeader && authHeader.startsWith('Bearer ')) {
+        try {
+          const jwt = require('jsonwebtoken');
+          const { JWT_SECRET } = require('../middleware/authMiddleware');
+          const decoded = jwt.verify(authHeader.split(' ')[1], JWT_SECRET);
+          if (decoded && (decoded.role === 'admin' || decoded.role === 'officer')) {
+            isAuthorizedLawEnforcement = true;
+          }
+        } catch (_) {}
+      }
+
+      let complaints = db.prepare('SELECT * FROM complaints WHERE status != ?').all('Rejected');
+      complaints = filterActiveMapComplaints(complaints).filter(
+        c => c.latitude && c.longitude && Math.abs(c.latitude) > 0.1
+      );
 
       // Cluster by location key (Ward or Municipality or Locality)
       const clusters = {};
 
       for (const c of complaints) {
-        const areaKey = c.ward || c.village || c.locality || c.municipality || 'Central Ward';
+        const isCrime = c.is_crime === 1 || ['Police & Law Enforcement', 'Cyber Crime', 'Women & Child Safety'].includes(c.category);
+        const areaKey = c.ward || c.village || c.locality || c.municipality || c.district || 'Central Zone';
         if (!clusters[areaKey]) {
+          const lat = (isCrime && !isAuthorizedLawEnforcement) ? Number(c.latitude.toFixed(2)) : c.latitude;
+          const lng = (isCrime && !isAuthorizedLawEnforcement) ? Number(c.longitude.toFixed(2)) : c.longitude;
           clusters[areaKey] = {
             area: areaKey,
-            municipality: c.municipality || 'Urban Local Body',
+            municipality: c.municipality || (c.block ? `${c.block} Block` : 'Urban Local Body'),
             district: c.district || 'West Bengal',
-            latitude: c.latitude,
-            longitude: c.longitude,
+            latitude: lat,
+            longitude: lng,
             total_complaints: 0,
             critical_count: 0,
             active_count: 0,
@@ -480,7 +535,7 @@ class AnalyticsController {
           let riskLevel = 'MODERATE';
           let badgeColor = '#3b82f6';
           if (c.critical_count >= 2 || c.total_complaints >= 5 || avgImpact >= 75) {
-            riskLevel = 'VERY HIGH';
+            riskLevel = 'CRITICAL';
             badgeColor = '#ef4444';
           } else if (c.total_complaints >= 3 || avgImpact >= 60) {
             riskLevel = 'HIGH';

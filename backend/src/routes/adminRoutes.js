@@ -15,6 +15,8 @@ router.patch('/complaints/:id/category', (req, res) => adminController.overrideC
 router.patch('/complaints/:id/officer', (req, res) => adminController.assignOfficer(req, res));
 router.get('/departments', (req, res) => adminController.getDepartments(req, res));
 router.get('/officers', (req, res) => adminController.getOfficers(req, res));
+router.get('/citizens', (req, res) => adminController.getCitizens(req, res));
+router.delete('/users/:id', (req, res) => adminController.deleteUser(req, res));
 router.post('/sla/evaluate', (req, res) => adminController.triggerSLAEvaluation(req, res));
 
 module.exports = router;

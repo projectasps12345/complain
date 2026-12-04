@@ -1,15 +1,14 @@
 import React from 'react';
-import { 
-  PieChart, 
-  Pie, 
-  Cell, 
-  BarChart, 
-  Bar, 
-  XAxis, 
-  YAxis, 
-  Tooltip, 
-  Legend, 
-  ResponsiveContainer 
+import {
+  PieChart,
+  Pie,
+  Cell,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  Tooltip,
+  ResponsiveContainer
 } from 'recharts';
 
 const CATEGORY_COLORS = [
@@ -56,50 +55,61 @@ export default function AnalyticsCharts({ breakdownData, departmentData }) {
     <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
       <div className="grid-cols-2">
         {/* Category Breakdown (Donut) */}
-        <div className="glass-card" style={{ padding: '20px' }}>
-          <h3 style={{ fontSize: '1.05rem', color: 'var(--text-primary)', marginBottom: '16px' }}>
+        <div className="glass-card analytics-chart-card" style={{ padding: 'clamp(14px, 3vw, 20px)' }}>
+          <h3 style={{ fontSize: '1.05rem', color: 'var(--text-primary)', marginBottom: '12px' }}>
             Complaints by Civic Category
           </h3>
-          <div style={{ height: '260px', width: '100%' }}>
-            {categoryData.length > 0 ? (
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={categoryData}
-                    cx="50%"
-                    cy="50%"
-                    innerRadius={55}
-                    outerRadius={85}
-                    paddingAngle={4}
-                    dataKey="value"
-                  >
-                    {categoryData.map((entry, index) => (
-                      <Cell key={`cell-${index}`} fill={CATEGORY_COLORS[index % CATEGORY_COLORS.length]} />
-                    ))}
-                  </Pie>
-                  <Tooltip content={<CustomTooltip />} />
-                  <Legend 
-                    layout="horizontal" 
-                    verticalAlign="bottom" 
-                    align="center"
-                    formatter={(value) => <span style={{ color: 'var(--text-secondary)', fontSize: '0.75rem' }}>{value}</span>}
-                  />
-                </PieChart>
-              </ResponsiveContainer>
-            ) : (
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--text-muted)' }}>
-                No category data available
+          {categoryData.length > 0 ? (
+            <div className="analytics-donut-layout">
+              <div className="analytics-donut-canvas">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie
+                      data={categoryData}
+                      cx="50%"
+                      cy="50%"
+                      innerRadius={52}
+                      outerRadius={82}
+                      paddingAngle={3}
+                      dataKey="value"
+                    >
+                      {categoryData.map((entry, index) => (
+                        <Cell key={`cell-${index}`} fill={CATEGORY_COLORS[index % CATEGORY_COLORS.length]} />
+                      ))}
+                    </Pie>
+                    <Tooltip content={<CustomTooltip />} />
+                  </PieChart>
+                </ResponsiveContainer>
               </div>
-            )}
-          </div>
+
+              <div className="analytics-donut-legend">
+                {categoryData.map((entry, index) => (
+                  <div key={`legend-${entry.name}-${index}`} className="analytics-legend-item">
+                    <span
+                      className="analytics-legend-swatch"
+                      style={{ background: CATEGORY_COLORS[index % CATEGORY_COLORS.length] }}
+                    />
+                    <span className="analytics-legend-label" title={entry.name}>
+                      {entry.name}
+                    </span>
+                    <span className="analytics-legend-value">{entry.value}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '220px', color: 'var(--text-muted)' }}>
+              No category data available
+            </div>
+          )}
         </div>
 
         {/* Priority Distribution (Bar) */}
-        <div className="glass-card" style={{ padding: '20px' }}>
-          <h3 style={{ fontSize: '1.05rem', color: 'var(--text-primary)', marginBottom: '16px' }}>
-            ML Priority Distribution & Risk Levels
+        <div className="glass-card analytics-chart-card" style={{ padding: 'clamp(14px, 3vw, 20px)' }}>
+          <h3 style={{ fontSize: '1.05rem', color: 'var(--text-primary)', marginBottom: '12px' }}>
+            ML Priority Distribution &amp; Risk Levels
           </h3>
-          <div style={{ height: '260px', width: '100%' }}>
+          <div style={{ height: '240px', width: '100%' }}>
             {priorityData.length > 0 ? (
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={priorityData} margin={{ top: 10, right: 20, left: -10, bottom: 20 }}>
@@ -151,7 +161,7 @@ export default function AnalyticsCharts({ breakdownData, departmentData }) {
             </thead>
             <tbody>
               {departments.map((d) => (
-                <tr key={d.id} style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.04)' }}>
+                <tr key={d.id} style={{ borderBottom: '1px solid var(--border-subtle)' }}>
                   <td style={{ padding: '12px 14px', fontWeight: 600, color: 'var(--text-primary)', whiteSpace: 'nowrap' }}>
                     {d.name} <span style={{ fontSize: '0.75rem', color: 'var(--accent-cyan)' }}>({d.code})</span>
                   </td>
@@ -160,7 +170,7 @@ export default function AnalyticsCharts({ breakdownData, departmentData }) {
                   <td style={{ padding: '12px 14px', color: 'var(--accent-emerald)', fontWeight: 700, whiteSpace: 'nowrap' }}>{d.resolved}</td>
                   <td style={{ padding: '12px 14px', whiteSpace: 'nowrap' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <div style={{ width: '60px', height: '6px', background: 'rgba(255,255,255,0.1)', borderRadius: '3px', overflow: 'hidden' }}>
+                      <div style={{ width: '60px', height: '6px', background: 'var(--bg-surface-elevated)', borderRadius: '3px', overflow: 'hidden' }}>
                         <div style={{ width: `${d.resolutionRate}%`, height: '100%', background: '#10b981' }}></div>
                       </div>
                       <span style={{ fontSize: '0.8rem', fontWeight: 600 }}>{d.resolutionRate}%</span>

@@ -7,7 +7,6 @@ import {
   Home, 
   LayoutDashboard, 
   Flame, 
-  BrainCircuit, 
   Building2 
 } from 'lucide-react';
 
@@ -25,7 +24,6 @@ export default function AdministratorLayout({
   const adminBottomNavItems = [
     { id: 'admin-dashboard', label: 'Admin', icon: LayoutDashboard, highlight: true },
     { id: 'gis-heatmap', label: 'Heatmap', icon: Flame },
-    { id: 'ml-inspector', label: 'ML Micro', icon: BrainCircuit },
     { id: 'departments', label: 'Depts', icon: Building2 }
   ];
 

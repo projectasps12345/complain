@@ -373,6 +373,163 @@ class AdminController {
     }
   }
 
+  async cleanupEvidenceAssets(deletedEvidence = [], deletedComplaint = null) {
+    const assetCleanups = (deletedEvidence || [])
+      .filter(ev => ev && ev.cloudinary_public_id)
+      .map(ev =>
+        cloudinaryService
+          .deleteEvidence(ev.cloudinary_public_id, ev.resource_type || 'image')
+          .catch(() => {})
+      );
+
+    if (deletedComplaint) {
+      for (const legacyUrl of [deletedComplaint.image_url, deletedComplaint.resolution_image_url]) {
+        if (typeof legacyUrl === 'string' && legacyUrl.startsWith('/uploads/')) {
+          const filename = path.basename(legacyUrl);
+          assetCleanups.push(
+            cloudinaryService.deleteEvidence(`local_civicpulse_${filename}`, 'image').catch(() => {})
+          );
+        }
+      }
+    }
+
+    if (assetCleanups.length > 0) {
+      await Promise.allSettled(assetCleanups);
+    }
+  }
+
+  /**
+   * List all registered citizens with full profile details and filed complaint summaries (Admin Only)
+   */
+  getCitizens(req, res) {
+    try {
+      const { search } = req.query;
+      const users = db.prepare("SELECT id, name, email, role, phone, department_id, ward, created_at FROM users").all();
+      const complaints = db.prepare('SELECT * FROM complaints').all();
+      const feedback = db.prepare('SELECT * FROM feedback').all();
+
+      const complaintsByCitizen = new Map();
+      for (const c of complaints) {
+        const cid = Number(c.citizen_id);
+        if (!cid) continue;
+        if (!complaintsByCitizen.has(cid)) complaintsByCitizen.set(cid, []);
+        complaintsByCitizen.get(cid).push(c);
+      }
+
+      const feedbackCountByCitizen = new Map();
+      for (const f of feedback) {
+        const cid = Number(f.citizen_id);
+        if (!cid) continue;
+        feedbackCountByCitizen.set(cid, (feedbackCountByCitizen.get(cid) || 0) + 1);
+      }
+
+      let citizens = users
+        .filter(u => String(u.role || '').toLowerCase() === 'citizen')
+        .map(u => {
+          const uid = Number(u.id);
+          const userComplaints = (complaintsByCitizen.get(uid) || [])
+            .slice()
+            .sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0));
+
+          const resolvedCount = userComplaints.filter(c => c.status === 'Resolved').length;
+          const criticalCount = userComplaints.filter(c => c.priority === 'CRITICAL').length;
+          const escalatedCount = userComplaints.filter(c => c.is_escalated === 1 || c.escalation_level > 0).length;
+          const activeCount = userComplaints.filter(c => !['Resolved', 'Rejected', 'Closed'].includes(c.status)).length;
+
+          return {
+            id: u.id,
+            name: u.name || 'Citizen User',
+            email: u.email || '',
+            phone: u.phone || '',
+            role: u.role,
+            ward: u.ward || '',
+            created_at: u.created_at || null,
+            updated_at: u.updated_at || null,
+            total_complaints: userComplaints.length,
+            active_complaints: activeCount,
+            resolved_complaints: resolvedCount,
+            critical_complaints: criticalCount,
+            escalated_complaints: escalatedCount,
+            feedback_count: feedbackCountByCitizen.get(uid) || 0,
+            complaints: userComplaints.map(c => ({
+              id: c.id,
+              tracking_id: c.tracking_id,
+              title: c.title,
+              category: c.category,
+              subcategory: c.subcategory,
+              status: c.status,
+              priority: c.priority,
+              district: c.district,
+              ward: c.ward,
+              created_at: c.created_at,
+              resolved_at: c.resolved_at || null
+            }))
+          };
+        })
+        .sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0));
+
+      if (search && search.trim()) {
+        const q = search.toLowerCase().trim();
+        citizens = citizens.filter(c =>
+          String(c.id || '') === q ||
+          (c.name || '').toLowerCase().includes(q) ||
+          (c.email || '').toLowerCase().includes(q) ||
+          (c.phone || '').toLowerCase().includes(q) ||
+          (c.ward || '').toLowerCase().includes(q)
+        );
+      }
+
+      res.json({ total: citizens.length, citizens });
+    } catch (err) {
+      console.error('Admin citizens fetch error:', err);
+      res.status(500).json({ error: 'Failed to fetch citizens' });
+    }
+  }
+
+  /**
+   * Delete a citizen/user account and cascade-clean associated complaints & assets (Admin Only)
+   */
+  async deleteUser(req, res) {
+    try {
+      if (!req.user || req.user.role !== 'admin') {
+        return res.status(403).json({ error: 'Forbidden: Only administrators can delete users.' });
+      }
+
+      const targetId = Number(req.params.id);
+      if (!Number.isFinite(targetId)) {
+        return res.status(400).json({ error: 'Invalid user ID.' });
+      }
+      if (targetId === Number(req.user.id)) {
+        return res.status(400).json({ error: 'Administrators cannot delete their own active account.' });
+      }
+
+      const existing = db.prepare('SELECT id, name, email, role FROM users WHERE id = ?').get(targetId);
+      if (!existing) {
+        return res.status(404).json({ error: 'User not found' });
+      }
+      if (String(existing.role || '').toLowerCase() === 'admin') {
+        return res.status(403).json({ error: 'Forbidden: Cannot delete administrator accounts.' });
+      }
+
+      const result = db.deleteUserById(targetId);
+      if (!result) {
+        return res.status(404).json({ error: 'User not found' });
+      }
+
+      await this.cleanupEvidenceAssets(result.deletedEvidence);
+
+      res.json({
+        success: true,
+        message: `User ${result.deletedUser.name || result.deletedUser.email || targetId} deleted permanently.`,
+        deleted_id: result.deletedUser.id,
+        deleted_complaints_count: result.deletedComplaintsCount
+      });
+    } catch (err) {
+      console.error('Admin delete user error:', err);
+      res.status(500).json({ error: 'Failed to delete user' });
+    }
+  }
+
   /**
    * Delete a complaint / case and cascade-clean associated records and evidence (Admin Only)
    */
@@ -389,26 +546,7 @@ class AdminController {
       }
 
       const { deletedComplaint, deletedEvidence, counts } = result;
-      const assetCleanups = (deletedEvidence || [])
-        .filter(ev => ev && ev.cloudinary_public_id)
-        .map(ev =>
-          cloudinaryService
-            .deleteEvidence(ev.cloudinary_public_id, ev.resource_type || 'image')
-            .catch(() => {})
-        );
-
-      for (const legacyUrl of [deletedComplaint.image_url, deletedComplaint.resolution_image_url]) {
-        if (typeof legacyUrl === 'string' && legacyUrl.startsWith('/uploads/')) {
-          const filename = path.basename(legacyUrl);
-          assetCleanups.push(
-            cloudinaryService.deleteEvidence(`local_civicpulse_${filename}`, 'image').catch(() => {})
-          );
-        }
-      }
-
-      if (assetCleanups.length > 0) {
-        await Promise.allSettled(assetCleanups);
-      }
+      await this.cleanupEvidenceAssets(deletedEvidence, deletedComplaint);
 
       res.json({
         success: true,

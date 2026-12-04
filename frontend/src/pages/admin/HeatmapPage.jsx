@@ -16,9 +16,13 @@ import {
   Building,
   TreePine,
   Search,
-  RefreshCw
+  RefreshCw,
+  ChevronDown,
+  ChevronUp,
+  Crosshair
 } from 'lucide-react';
 import api from '../../services/api';
+import { useAuth } from '../../context/AuthContext';
 import Badge from '../../components/ui/Badge';
 import Card from '../../components/ui/Card';
 import SearchableSelect from '../../components/common/SearchableSelect';
@@ -36,11 +40,15 @@ function MapRecenter({ center, zoom }) {
 }
 
 export default function HeatmapPage({ setCurrentRoute, setSelectedComplaintId }) {
-  const [currentProvider, setCurrentProvider] = useState(getSavedProviderId());
+  const { user } = useAuth();
+  const isAuthorityUser = user?.role === 'admin' || user?.role === 'officer';
+  const [currentProvider, setCurrentProvider] = useState(getSavedProviderId);
   const [points, setPoints] = useState([]);
   const [loading, setLoading] = useState(true);
   const [activeInspectorPoint, setActiveInspectorPoint] = useState(null);
   const [summaryMeta, setSummaryMeta] = useState({ total: 0, crimeCount: 0, shieldedCount: 0 });
+  const [legendExpanded, setLegendExpanded] = useState(() => (typeof window !== 'undefined' ? window.innerWidth > 640 : true));
+  const [mobileFiltersExpanded, setMobileFiltersExpanded] = useState(() => (typeof window !== 'undefined' ? window.innerWidth > 960 : true));
 
   // Map state
   const [mapCenter, setMapCenter] = useState([22.5726, 88.3639]); // Default West Bengal / Kolkata
@@ -54,6 +62,7 @@ export default function HeatmapPage({ setCurrentRoute, setSelectedComplaintId })
   const [blocks, setBlocks] = useState([]);
   const [gramPanchayats, setGramPanchayats] = useState([]);
   const [policeStations, setPoliceStations] = useState([]);
+  const [categories, setCategories] = useState([]);
 
   // Active Filter Selections
   const [selectedDistrict, setSelectedDistrict] = useState('');
@@ -80,18 +89,21 @@ export default function HeatmapPage({ setCurrentRoute, setSelectedComplaintId })
   const [showHotspots, setShowHotspots] = useState(true);
   const [hotspots, setHotspots] = useState([]);
 
-  // Fetch initial West Bengal districts, police stations, and hotspots
+  // Fetch initial West Bengal districts, police stations, departments, and hotspots
   useEffect(() => {
     const fetchInitialData = async () => {
       try {
-        const [distRes, psRes, hotRes] = await Promise.all([
+        const [distRes, psRes, hotRes, deptRes] = await Promise.all([
           api.get('/location/districts'),
           api.get('/location/police-stations'),
-          api.get('/analytics/hotspots').catch(() => ({ data: { hotspots: [] } }))
+          api.get('/analytics/hotspots').catch(() => ({ data: { hotspots: [] } })),
+          api.get('/departments').catch(() => ({ data: { departments: [] } }))
         ]);
         setDistricts(distRes.data.districts || []);
         setPoliceStations(psRes.data.police_stations || []);
-        setHotspots(hotRes.data?.hotspots || []);
+        setHotspots((hotRes.data?.hotspots || []).filter(h => h.latitude && h.longitude && Math.abs(h.latitude) > 0.1));
+        const deptNames = (deptRes.data?.departments || []).map(d => d.name).filter(Boolean);
+        setCategories(deptNames);
       } catch (err) {
         console.error('Failed to load initial location datasets:', err);
       }
@@ -204,10 +216,12 @@ export default function HeatmapPage({ setCurrentRoute, setSelectedComplaintId })
       if (selectedSubdivision) params.append('subdivision', selectedSubdivision);
       if (selectedSubdivisionId) params.append('subdivision_id', selectedSubdivisionId);
       if (adminType === 'Urban') {
+        params.append('administrative_type', 'Urban');
         if (selectedULB) params.append('municipality', selectedULB);
         if (selectedULBId) params.append('ulb_id', selectedULBId);
         if (selectedWard) params.append('ward', selectedWard);
       } else if (adminType === 'Rural') {
+        params.append('administrative_type', 'Rural');
         if (selectedBlock) params.append('block', selectedBlock);
         if (selectedBlockId) params.append('block_id', selectedBlockId);
         if (selectedGP) params.append('gram_panchayat', selectedGP);
@@ -231,7 +245,8 @@ export default function HeatmapPage({ setCurrentRoute, setSelectedComplaintId })
         shieldedCount: res.data.crime_shielded_count || 0
       });
 
-      if (res.data.center && res.data.center.lat && res.data.center.lng && selectedDistrict) {
+      const hasNarrowFilter = Boolean(selectedDistrict || selectedPS || selectedPincode || selectedCategory !== 'All');
+      if (res.data.center && res.data.center.lat && res.data.center.lng && hasNarrowFilter) {
         setMapCenter([res.data.center.lat, res.data.center.lng]);
         if (res.data.center.zoom) setMapZoom(res.data.center.zoom);
       }
@@ -303,6 +318,34 @@ export default function HeatmapPage({ setCurrentRoute, setSelectedComplaintId })
   const highCount = points.filter(p => p.priority === 'HIGH').length;
   const resolvedCount = points.filter(p => p.status === 'Resolved').length;
 
+  // Compute small deterministic offsets for overlapping markers so stacked cases remain individually clickable
+  const renderedPoints = React.useMemo(() => {
+    const coordSeen = new Map();
+    return points.map(pt => {
+      const key = `${Number(pt.lat).toFixed(4)},${Number(pt.lng).toFixed(4)}`;
+      const idx = coordSeen.get(key) || 0;
+      coordSeen.set(key, idx + 1);
+      if (idx === 0) {
+        return { ...pt, renderLat: pt.lat, renderLng: pt.lng };
+      }
+      const angle = idx * 2.39996; // Golden angle spiral
+      const radius = 0.00045 * Math.sqrt(idx);
+      return {
+        ...pt,
+        renderLat: pt.lat + Math.sin(angle) * radius,
+        renderLng: pt.lng + Math.cos(angle) * radius
+      };
+    });
+  }, [points]);
+
+  const handleFitVisiblePins = () => {
+    if (points.length === 0) return;
+    const avgLat = points.reduce((s, p) => s + p.lat, 0) / points.length;
+    const avgLng = points.reduce((s, p) => s + p.lng, 0) / points.length;
+    setMapCenter([avgLat, avgLng]);
+    setMapZoom(points.length === 1 ? 14 : 11);
+  };
+
   const getHeatColor = (p) => {
     if (p.density_color) return p.density_color;
     if (p.is_crime || p.priority === 'CRITICAL') return '#8b5cf6'; // Purple for law enforcement/critical hotspot
@@ -317,37 +360,39 @@ export default function HeatmapPage({ setCurrentRoute, setSelectedComplaintId })
       <div className="container">
         
         {/* Top Header & Navigation */}
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '16px', marginBottom: '18px' }}>
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '4px' }}>
-              <div style={{ width: '38px', height: '38px', borderRadius: '10px', background: 'rgba(239, 68, 68, 0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--status-critical)' }}>
-                <Flame size={22} />
-              </div>
-              <div>
-                <h1 style={{ fontSize: '1.85rem', color: 'var(--text-primary)', margin: 0 }}>
-                  West Bengal State GIS Incident Map
-                </h1>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '3px' }}>
-                  <span style={{ 
-                    background: 'rgba(59, 130, 246, 0.15)', 
-                    color: 'var(--accent-cyan)', 
-                    padding: '2px 8px', 
-                    borderRadius: '4px', 
-                    fontSize: '0.72rem', 
-                    fontWeight: 700 
-                  }}>
-                    STATE: WEST BENGAL (23 DISTRICTS)
-                  </span>
-                  <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
-                    Urban Municipal & Rural Panchayat Real-Time Geospatial Intelligence
-                  </span>
-                </div>
+        <div className="heatmap-header">
+          <div className="heatmap-header-left">
+            <div className="heatmap-title-icon">
+              <Flame size={22} />
+            </div>
+            <div>
+              <h1 className="heatmap-page-title">
+                West Bengal State GIS Incident Map
+              </h1>
+              <div className="heatmap-subtitle-row">
+                <span className="heatmap-state-badge">
+                  STATE: WEST BENGAL (23 DISTRICTS)
+                </span>
+                <span className="heatmap-subtitle-text">
+                  Urban Municipal & Rural Panchayat Real-Time Geospatial Intelligence
+                </span>
               </div>
             </div>
           </div>
 
-          <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-            <button 
+          <div className="heatmap-header-actions">
+            {points.length > 0 && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={handleFitVisiblePins}
+                title="Center map on filtered incidents"
+              >
+                <Crosshair size={14} /> Center Pins
+              </button>
+            )}
+            <button
+              type="button"
               className="btn btn-secondary btn-sm"
               onClick={resetFilters}
               title="Reset all filters"
@@ -358,101 +403,71 @@ export default function HeatmapPage({ setCurrentRoute, setSelectedComplaintId })
         </div>
 
         {/* Live Status & Privacy Shield Ribbon */}
-        <div className="glass-card" style={{ 
-          padding: '14px 22px', 
-          marginBottom: '20px', 
-          display: 'flex', 
-          alignItems: 'center', 
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: '14px',
-          borderLeft: '4px solid var(--accent-primary)'
-        }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-            <span style={{ width: '10px', height: '10px', borderRadius: '50%', background: '#10b981', display: 'inline-block', boxShadow: '0 0 10px #10b981' }} />
+        <div className="glass-card heatmap-stats-bar">
+          <div className="heatmap-stats-primary">
+            <span className="heatmap-live-dot" />
             <div>
-              <strong style={{ fontSize: '0.95rem', color: 'var(--text-primary)' }}>
+              <strong className="heatmap-stats-title">
                 Active Spatial Clusters: {points.length} Incident Vectors
               </strong>
               {selectedDistrict && (
-                <span style={{ marginLeft: '8px', fontSize: '0.8rem', color: 'var(--accent-cyan)' }}>
+                <span className="heatmap-stats-filter-tag">
                   (Filtered: {selectedDistrict} {selectedULB ? `• ${selectedULB}` : selectedBlock ? `• ${selectedBlock}` : ''})
                 </span>
               )}
             </div>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '14px', fontSize: '0.82rem', flexWrap: 'wrap' }}>
-            <span style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--status-critical)', fontWeight: 700 }}>
-              <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: 'var(--status-critical)' }} />
+          <div className="heatmap-stats-metrics">
+            <span className="heatmap-metric-chip is-critical">
+              <span className="heatmap-metric-dot" />
               {criticalCount} Critical
             </span>
-            <span style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--status-high)', fontWeight: 700 }}>
-              <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: 'var(--status-high)' }} />
+            <span className="heatmap-metric-chip is-high">
+              <span className="heatmap-metric-dot" />
               {highCount} High
             </span>
-            <span style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--status-low)', fontWeight: 700 }}>
-              <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: 'var(--status-low)' }} />
+            <span className="heatmap-metric-chip is-resolved">
+              <span className="heatmap-metric-dot" />
               {resolvedCount} Resolved
             </span>
             {summaryMeta.crimeCount > 0 && (
-              <span style={{ 
-                background: 'rgba(139, 92, 246, 0.15)', 
-                color: '#c084fc', 
-                padding: '3px 10px', 
-                borderRadius: 'var(--radius-full)', 
-                fontWeight: 700, 
-                fontSize: '0.76rem',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '5px'
-              }}>
+              <span className="heatmap-crime-badge">
                 <Shield size={12} /> {summaryMeta.crimeCount} Crime Stations Active
               </span>
             )}
           </div>
         </div>
 
-        {/* Crime Privacy Warning Banner */}
-        <div style={{
-          background: 'rgba(99, 102, 241, 0.08)',
-          border: '1px solid rgba(99, 102, 241, 0.25)',
-          borderRadius: 'var(--radius-md)',
-          padding: '10px 16px',
-          marginBottom: '20px',
-          display: 'flex',
-          alignItems: 'center',
-          gap: '10px',
-          fontSize: '0.82rem',
-          color: '#cbd5e1'
-        }}>
-          <ShieldAlert size={18} color="var(--accent-cyan)" style={{ flexShrink: 0 }} />
+        {/* GIS Command / Privacy Banner (High contrast in Light & Dark modes) */}
+        <div className="heatmap-shield-banner">
+          <ShieldAlert size={18} className="heatmap-shield-icon" />
           <span>
-            <strong>Public GIS Shielding Active:</strong> Sensitive crime incident locations are blurred to the nearest police station beat radius to safeguard citizen safety. Law enforcement and authorized administrators view full unmasked records.
+            {isAuthorityUser ? (
+              <>
+                <strong>Authorized GIS Command Mode:</strong> Displaying unmasked coordinates &amp; sensitive jurisdiction markers for law enforcement and administrators. Cases resolved ≥ 3 months ago are automatically cleared from the map.
+              </>
+            ) : (
+              <>
+                <strong>Public GIS Shielding Active:</strong> Sensitive crime incident locations are blurred to the nearest police station beat radius to safeguard citizen safety.
+              </>
+            )}
           </span>
         </div>
 
         {/* Split View: Map + Filter & Detail Sidebar */}
         <div className="heatmap-split-grid">
-          
+
           {/* Main Map View */}
-          <div className="heatmap-map-container" style={{ 
-            height: 'min(720px, 75vh)',
-            minHeight: '300px',
-            borderRadius: 'var(--radius-md)', 
-            overflow: 'hidden', 
-            border: '1px solid var(--border-subtle)',
-            boxShadow: 'var(--shadow-md)',
-            position: 'relative'
-          }}>
-            <MapLayerSwitcher 
-              currentProvider={currentProvider} 
-              onProviderChange={setCurrentProvider} 
+          <div className="heatmap-map-container">
+            <MapLayerSwitcher
+              currentProvider={currentProvider}
+              onProviderChange={setCurrentProvider}
             />
 
-            <MapContainer 
-              center={mapCenter} 
-              zoom={mapZoom} 
+            <MapContainer
+              center={mapCenter}
+              zoom={mapZoom}
               scrollWheelZoom={true}
               preferCanvas={true}
               style={{ width: '100%', height: '100%' }}
@@ -461,11 +476,11 @@ export default function HeatmapPage({ setCurrentRoute, setSelectedComplaintId })
               <MapRecenter center={mapCenter} zoom={mapZoom} />
               <FastTileLayer providerId={currentProvider} />
 
-              {points.map(pt => (
+              {renderedPoints.map(pt => (
                 <React.Fragment key={pt.id}>
                   {/* Outer Intensity Halo */}
-                  <Circle 
-                    center={[pt.lat, pt.lng]}
+                  <Circle
+                    center={[pt.renderLat, pt.renderLng]}
                     radius={pt.priority === 'CRITICAL' ? 240 : 140}
                     pathOptions={{
                       color: getHeatColor(pt),
@@ -476,8 +491,8 @@ export default function HeatmapPage({ setCurrentRoute, setSelectedComplaintId })
                   />
 
                   {/* Core Interactive Marker */}
-                  <CircleMarker 
-                    center={[pt.lat, pt.lng]}
+                  <CircleMarker
+                    center={[pt.renderLat, pt.renderLng]}
                     radius={pt.priority === 'CRITICAL' ? 9 : 7}
                     pathOptions={{
                       color: '#ffffff',
@@ -490,28 +505,29 @@ export default function HeatmapPage({ setCurrentRoute, setSelectedComplaintId })
                     }}
                   >
                     <Popup>
-                      <div style={{ minWidth: '240px', padding: '6px' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
-                          <span style={{ fontSize: '0.8rem', color: 'var(--accent-cyan)', fontWeight: 600 }}>
+                      <div className="heatmap-popup-body">
+                        <div className="heatmap-popup-header">
+                          <span className="heatmap-popup-cat">
                             {pt.category} • {pt.priority}
                           </span>
                           {pt.is_crime && (
-                            <span style={{ background: 'rgba(139, 92, 246, 0.2)', color: '#a855f7', padding: '2px 6px', borderRadius: '4px', fontSize: '0.68rem', fontWeight: 700 }}>
+                            <span className="heatmap-popup-crime-tag">
                               🛡️ Law Enf.
                             </span>
                           )}
                         </div>
 
-                        <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', margin: '4px 0', lineHeight: 1.4 }}>
-                          📍 {pt.district || 'West Bengal'}
+                        <div className="heatmap-popup-loc">
+                          📍 {pt.district || 'West Bengal'} {pt.tracking_id ? `• #${pt.tracking_id}` : ''}
                         </div>
 
-                        <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: '6px 0', fontWeight: 500 }}>
+                        <p className="heatmap-popup-title">
                           {pt.title}
                         </p>
 
                         {setSelectedComplaintId && (
-                          <button 
+                          <button
+                            type="button"
                             className="btn btn-primary btn-sm"
                             style={{ width: '100%', marginTop: '6px', fontSize: '0.76rem' }}
                             onClick={() => {
@@ -534,7 +550,7 @@ export default function HeatmapPage({ setCurrentRoute, setSelectedComplaintId })
                   {/* Outer Pulsing Zone */}
                   <Circle
                     center={[h.latitude, h.longitude]}
-                    radius={h.risk_level === 'CRITICAL' ? 1200 : 700}
+                    radius={(h.risk_level === 'CRITICAL' || h.risk_level === 'VERY HIGH') ? 1200 : 700}
                     pathOptions={{
                       color: h.badge_color || '#ef4444',
                       fillColor: h.badge_color || '#ef4444',
@@ -556,11 +572,11 @@ export default function HeatmapPage({ setCurrentRoute, setSelectedComplaintId })
                   >
                     <Popup>
                       <div style={{ minWidth: '220px', padding: '6px' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px', gap: '8px' }}>
                           <span style={{ fontWeight: 800, color: h.badge_color || '#ef4444', fontSize: '0.82rem' }}>
                             🔥 {h.risk_level} RISK HOTSPOT
                           </span>
-                          <span style={{ fontSize: '0.72rem', background: 'rgba(239, 68, 68, 0.15)', color: h.badge_color, padding: '2px 6px', borderRadius: '4px', fontWeight: 700 }}>
+                          <span style={{ fontSize: '0.72rem', background: 'rgba(239, 68, 68, 0.15)', color: h.badge_color || '#ef4444', padding: '2px 6px', borderRadius: '4px', fontWeight: 700 }}>
                             {h.total_complaints} Incidents
                           </span>
                         </div>
@@ -571,7 +587,7 @@ export default function HeatmapPage({ setCurrentRoute, setSelectedComplaintId })
                           {h.municipality} • {h.district}
                         </div>
                         <div style={{ fontSize: '0.8rem', background: 'var(--bg-surface-elevated)', border: '1px solid var(--border-subtle)', padding: '6px 8px', borderRadius: '4px', marginBottom: '8px' }}>
-                          Top Category: <strong style={{ color: 'var(--accent-cyan)' }}>{h.top_category}</strong>
+                          Top Category: <strong style={{ color: 'var(--accent-primary)' }}>{h.top_category}</strong>
                         </div>
                         <div style={{ fontSize: '0.75rem', color: '#10b981', fontWeight: 600 }}>
                           ⚡ Action: {h.recommended_intervention}
@@ -583,499 +599,487 @@ export default function HeatmapPage({ setCurrentRoute, setSelectedComplaintId })
               ))}
             </MapContainer>
 
-            {/* Map Legend Overlay */}
-            <div style={{
-              position: 'absolute',
-              bottom: '16px',
-              left: '16px',
-              background: 'rgba(15, 23, 42, 0.85)',
-              backdropFilter: 'blur(8px)',
-              padding: '10px 14px',
-              borderRadius: '8px',
-              border: '1px solid rgba(255, 255, 255, 0.1)',
-              fontSize: '0.72rem',
-              color: '#e2e8f0',
-              zIndex: 1000,
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '6px'
-            }}>
-              <span style={{ fontWeight: 700, color: 'var(--text-primary)', marginBottom: '2px' }}>DENSITY INTENSITY LEGEND</span>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <span style={{ width: '10px', height: '10px', borderRadius: '50%', background: '#3b82f6' }} />
-                <span>Low Density (1-2 Incidents)</span>
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <span style={{ width: '10px', height: '10px', borderRadius: '50%', background: '#eab308' }} />
-                <span>Medium Density (3-5 Incidents)</span>
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <span style={{ width: '10px', height: '10px', borderRadius: '50%', background: '#ef4444' }} />
-                <span>High Density (6-10 Incidents)</span>
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <span style={{ width: '10px', height: '10px', borderRadius: '50%', background: '#8b5cf6' }} />
-                <span>Critical / Crime Hotspot</span>
-              </div>
-              {showHotspots && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', borderTop: '1px solid rgba(255,255,255,0.1)', paddingTop: '4px', marginTop: '2px' }}>
-                  <span style={{ width: '12px', height: '12px', borderRadius: '50%', border: '2px dashed #ef4444', background: 'rgba(239, 68, 68, 0.3)' }} />
-                  <span style={{ color: '#ef4444', fontWeight: 600 }}>Civic Problem Hotspot Halo</span>
+            {/* Collapsible Map Legend Overlay (Light & Dark Theme Friendly) */}
+            <div className="heatmap-legend-wrapper">
+              <button
+                type="button"
+                className="heatmap-legend-toggle"
+                onClick={() => setLegendExpanded(prev => !prev)}
+                aria-expanded={legendExpanded}
+              >
+                <Layers size={13} />
+                <span>Legend</span>
+                {legendExpanded ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
+              </button>
+
+              {legendExpanded && (
+                <div className="heatmap-legend-box">
+                  <span className="heatmap-legend-heading">DENSITY INTENSITY LEGEND</span>
+                  <div className="heatmap-legend-row">
+                    <span className="heatmap-legend-dot" style={{ background: '#3b82f6' }} />
+                    <span>Low Density (1-2 Incidents)</span>
+                  </div>
+                  <div className="heatmap-legend-row">
+                    <span className="heatmap-legend-dot" style={{ background: '#eab308' }} />
+                    <span>Medium Density (3-5 Incidents)</span>
+                  </div>
+                  <div className="heatmap-legend-row">
+                    <span className="heatmap-legend-dot" style={{ background: '#ef4444' }} />
+                    <span>High Density (6-10 Incidents)</span>
+                  </div>
+                  <div className="heatmap-legend-row">
+                    <span className="heatmap-legend-dot" style={{ background: '#8b5cf6' }} />
+                    <span>Critical / Crime Hotspot</span>
+                  </div>
+                  {showHotspots && (
+                    <div className="heatmap-legend-row heatmap-legend-hotspot-row">
+                      <span className="heatmap-legend-halo-icon" />
+                      <span className="heatmap-legend-hotspot-text">Civic Problem Hotspot Halo</span>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
           </div>
 
           {/* Right Sidebar: Cascading Filters & Selected Point Inspector */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', overflowY: 'auto', maxHeight: 'min(720px, 75vh)' }}>
+          <div className="heatmap-sidebar">
             
             {/* Filter Control Box */}
-            <Card style={{ padding: '18px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '14px', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '10px' }}>
+            <Card className="heatmap-filter-card" style={{ padding: '18px' }}>
+              <div className="heatmap-filter-card-header">
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <Filter size={16} color="var(--accent-primary)" />
                   <h3 style={{ fontSize: '1rem', margin: 0, color: 'var(--text-primary)' }}>State GIS Filters</h3>
                 </div>
-                <span style={{ fontSize: '0.72rem', color: 'var(--accent-cyan)', fontWeight: 600 }}>
-                  {points.length} Results
-                </span>
-              </div>
-
-              {/* View Type Toggle (Civic vs Crime) */}
-              <div style={{ marginBottom: '14px' }}>
-                <label className="form-label" style={{ fontSize: '0.78rem' }}>Sector View:</label>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '4px' }}>
-                  {[
-                    { key: 'all', label: 'All Issues' },
-                    { key: 'civic', label: 'Civic Only' },
-                    { key: 'crime', label: 'Crime / Police' }
-                  ].map(v => (
-                    <button
-                      key={v.key}
-                      onClick={() => setViewType(v.key)}
-                      className="btn btn-sm"
-                      style={{
-                        padding: '5px 4px',
-                        fontSize: '0.72rem',
-                        background: viewType === v.key ? 'var(--accent-primary)' : 'var(--bg-surface-elevated)',
-                        color: viewType === v.key ? '#fff' : 'var(--text-secondary)',
-                        border: viewType === v.key ? '1px solid var(--accent-primary)' : '1px solid var(--border-subtle)',
-                        borderRadius: '4px'
-                      }}
-                    >
-                      {v.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Timeframe Filter (7 Days, 30 Days, 6 Months, All Time) */}
-              <div style={{ marginBottom: '14px' }}>
-                <label className="form-label" style={{ fontSize: '0.78rem', display: 'flex', justifyContent: 'space-between' }}>
-                  <span>Timeframe:</span>
-                  <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Temporal Filter</span>
-                </label>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '4px' }}>
-                  {[
-                    { key: 'all', label: 'All Time' },
-                    { key: '7d', label: '7 Days' },
-                    { key: '30d', label: '30 Days' },
-                    { key: '6m', label: '6 Months' }
-                  ].map(t => (
-                    <button
-                      key={t.key}
-                      type="button"
-                      onClick={() => setTimeframe(t.key)}
-                      className="btn btn-sm"
-                      style={{
-                        padding: '4px 2px',
-                        fontSize: '0.7rem',
-                        fontWeight: timeframe === t.key ? 700 : 500,
-                        background: timeframe === t.key ? 'var(--accent-cyan)' : 'var(--bg-surface-elevated)',
-                        color: timeframe === t.key ? '#000' : 'var(--text-secondary)',
-                        border: timeframe === t.key ? '1px solid var(--accent-cyan)' : '1px solid var(--border-subtle)',
-                        borderRadius: '4px'
-                      }}
-                    >
-                      {t.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Civic Hotspot Overlay Toggle */}
-              <div style={{ marginBottom: '14px' }}>
-                <button
-                  type="button"
-                  onClick={() => setShowHotspots(!showHotspots)}
-                  className="btn btn-sm"
-                  style={{
-                    width: '100%',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    padding: '7px 10px',
-                    fontSize: '0.75rem',
-                    background: showHotspots ? 'rgba(239, 68, 68, 0.12)' : 'var(--bg-surface-elevated)',
-                    border: showHotspots ? '1px solid #ef4444' : '1px solid var(--border-subtle)',
-                    color: showHotspots ? '#ef4444' : 'var(--text-muted)',
-                    borderRadius: '6px'
-                  }}
-                >
-                  <span style={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 600 }}>
-                    <Flame size={14} color={showHotspots ? '#ef4444' : 'var(--text-muted)'} />
-                    {showHotspots ? 'Civic Hotspots Layer (Active)' : 'Civic Hotspots Layer (Hidden)'}
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <span style={{ fontSize: '0.74rem', color: 'var(--accent-primary)', fontWeight: 700 }}>
+                    {loading ? 'Updating...' : `${points.length} Results`}
                   </span>
-                  <span style={{
-                    fontSize: '0.68rem',
-                    padding: '1px 6px',
-                    borderRadius: '10px',
-                    background: showHotspots ? '#ef4444' : 'var(--border-subtle)',
-                    color: showHotspots ? '#fff' : 'var(--text-muted)',
-                    fontWeight: 700
-                  }}>
-                    {hotspots.length}
-                  </span>
-                </button>
-              </div>
-
-              {/* 1. District Cascading Dropdown */}
-              <div style={{ marginBottom: '12px' }}>
-                <label className="form-label" style={{ fontSize: '0.78rem' }}>West Bengal District:</label>
-                <SearchableSelect 
-                  options={districts.map(d => ({
-                    value: String(d.id),
-                    label: d.name,
-                    secondary: `${d.division} Division • HQ: ${d.headquarters}`
-                  }))}
-                  value={selectedDistrictId}
-                  onChange={(val, opt) => {
-                    setSelectedDistrictId(val);
-                    setSelectedDistrict(opt ? opt.label : '');
-                  }}
-                  placeholder="Select District (All 23)..."
-                  storageKey="gis_recent_districts"
-                />
-              </div>
-
-              {/* 2. Sub-Division Dropdown (Cascades from District) */}
-              {selectedDistrictId && subdivisions.length > 0 && (
-                <div style={{ marginBottom: '12px' }}>
-                  <label className="form-label" style={{ fontSize: '0.78rem' }}>Subdivision:</label>
-                  <SearchableSelect 
-                    options={subdivisions.map(s => ({
-                      value: String(s.id),
-                      label: s.name,
-                      secondary: `Subdivision of ${selectedDistrict}`
-                    }))}
-                    value={selectedSubdivisionId}
-                    onChange={(val, opt) => {
-                      setSelectedSubdivisionId(val);
-                      setSelectedSubdivision(opt ? opt.label : '');
-                    }}
-                    placeholder="All Subdivisions..."
-                    storageKey="gis_recent_subdivisions"
-                  />
+                  <button
+                    type="button"
+                    className="heatmap-mobile-filter-toggle"
+                    onClick={() => setMobileFiltersExpanded(prev => !prev)}
+                  >
+                    {mobileFiltersExpanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                  </button>
                 </div>
-              )}
+              </div>
 
-              {/* 3. Administrative Type (Urban / Rural / All) */}
-              <div style={{ marginBottom: '12px' }}>
-                <label className="form-label" style={{ fontSize: '0.78rem' }}>Local Body Category:</label>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '4px' }}>
-                  {[
-                    { key: 'ALL', label: 'All Bodies' },
-                    { key: 'Urban', label: 'Urban (ULB)' },
-                    { key: 'Rural', label: 'Rural (Panchayat)' }
-                  ].map(tab => (
+              {mobileFiltersExpanded && (
+                <div className="heatmap-filter-fields">
+                  {/* View Type Toggle (Civic vs Crime) */}
+                  <div style={{ marginBottom: '14px' }}>
+                    <label className="form-label" style={{ fontSize: '0.78rem' }}>Sector View:</label>
+                    <div className="heatmap-grid-3">
+                      {[
+                        { key: 'all', label: 'All Issues' },
+                        { key: 'civic', label: 'Civic Only' },
+                        { key: 'crime', label: 'Crime / Police' }
+                      ].map(v => (
+                        <button
+                          key={v.key}
+                          type="button"
+                          onClick={() => setViewType(v.key)}
+                          className={`btn btn-sm heatmap-seg-btn ${viewType === v.key ? 'is-active' : ''}`}
+                        >
+                          {v.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Timeframe Filter (7 Days, 30 Days, 6 Months, All Time) */}
+                  <div style={{ marginBottom: '14px' }}>
+                    <label className="form-label" style={{ fontSize: '0.78rem', display: 'flex', justifyContent: 'space-between' }}>
+                      <span>Timeframe:</span>
+                      <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Temporal Filter</span>
+                    </label>
+                    <div className="heatmap-grid-4">
+                      {[
+                        { key: 'all', label: 'All Time' },
+                        { key: '7d', label: '7 Days' },
+                        { key: '30d', label: '30 Days' },
+                        { key: '6m', label: '6 Months' }
+                      ].map(t => (
+                        <button
+                          key={t.key}
+                          type="button"
+                          onClick={() => setTimeframe(t.key)}
+                          className={`btn btn-sm heatmap-seg-btn ${timeframe === t.key ? 'is-active-cyan' : ''}`}
+                        >
+                          {t.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Civic Hotspot Overlay Toggle */}
+                  <div style={{ marginBottom: '14px' }}>
                     <button
-                      key={tab.key}
-                      onClick={() => setAdminType(tab.key)}
-                      className="btn btn-sm"
-                      style={{
-                        padding: '5px 4px',
-                        fontSize: '0.72rem',
-                        background: adminType === tab.key ? 'var(--accent-primary)' : 'var(--bg-surface-elevated)',
-                        color: adminType === tab.key ? '#fff' : 'var(--text-secondary)',
-                        border: adminType === tab.key ? '1px solid var(--accent-primary)' : '1px solid var(--border-subtle)',
-                        borderRadius: '4px'
-                      }}
-                    >
-                      {tab.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* 4A. Urban Hierarchy: Municipality/Corporation & Ward */}
-              {(adminType === 'Urban' || adminType === 'ALL') && ulbs.length > 0 && (
-                <div style={{ marginBottom: '12px' }}>
-                  <label className="form-label" style={{ fontSize: '0.78rem' }}>Municipality / ULB:</label>
-                  <SearchableSelect 
-                    options={ulbs.map(u => ({
-                      value: String(u.id),
-                      label: u.name,
-                      secondary: `${u.type} • ${u.wards_count || 0} Wards`
-                    }))}
-                    value={selectedULBId}
-                    onChange={(val, opt) => {
-                      setSelectedULBId(val);
-                      setSelectedULB(opt ? opt.label : '');
-                    }}
-                    placeholder="Select ULB..."
-                    storageKey="gis_recent_ulbs"
-                  />
-                </div>
-              )}
-
-              {selectedULBId && wards.length > 0 && (
-                <div style={{ marginBottom: '12px' }}>
-                  <label className="form-label" style={{ fontSize: '0.78rem' }}>Ward:</label>
-                  <SearchableSelect 
-                    options={wards.map(w => ({
-                      value: w.ward_name,
-                      label: w.ward_name,
-                      secondary: `Ward in ${selectedULB}`
-                    }))}
-                    value={selectedWard}
-                    onChange={(val) => setSelectedWard(val)}
-                    placeholder="All Wards..."
-                    storageKey="gis_recent_wards"
-                  />
-                </div>
-              )}
-
-              {/* 4B. Rural Hierarchy: CD Block & Gram Panchayat */}
-              {(adminType === 'Rural' || adminType === 'ALL') && blocks.length > 0 && (
-                <div style={{ marginBottom: '12px' }}>
-                  <label className="form-label" style={{ fontSize: '0.78rem' }}>CD Block:</label>
-                  <SearchableSelect 
-                    options={blocks.map(b => ({
-                      value: String(b.id),
-                      label: b.name,
-                      secondary: `Block HQ: ${b.headquarters || 'N/A'}`
-                    }))}
-                    value={selectedBlockId}
-                    onChange={(val, opt) => {
-                      setSelectedBlockId(val);
-                      setSelectedBlock(opt ? opt.label : '');
-                    }}
-                    placeholder="Select CD Block..."
-                    storageKey="gis_recent_blocks"
-                  />
-                </div>
-              )}
-
-              {selectedBlockId && gramPanchayats.length > 0 && (
-                <div style={{ marginBottom: '12px' }}>
-                  <label className="form-label" style={{ fontSize: '0.78rem' }}>Gram Panchayat:</label>
-                  <SearchableSelect 
-                    options={gramPanchayats.map(g => ({
-                      value: String(g.id),
-                      label: g.name,
-                      secondary: `GP in ${selectedBlock}`
-                    }))}
-                    value={selectedGPId}
-                    onChange={(val, opt) => {
-                      setSelectedGPId(val);
-                      setSelectedGP(opt ? opt.label : '');
-                    }}
-                    placeholder="All Gram Panchayats..."
-                    storageKey="gis_recent_gps"
-                  />
-                </div>
-              )}
-
-              {/* 5. Police Station Jurisdiction Filter */}
-              <div style={{ marginBottom: '12px' }}>
-                <label className="form-label" style={{ fontSize: '0.78rem' }}>Police Station Jurisdiction:</label>
-                <SearchableSelect 
-                  options={policeStations.map(p => ({
-                    value: p.name,
-                    label: p.name,
-                    secondary: p.commissionerate || 'District Police'
-                  }))}
-                  value={selectedPS}
-                  onChange={(val) => setSelectedPS(val)}
-                  placeholder="All Police Stations..."
-                  storageKey="gis_recent_ps"
-                />
-              </div>
-
-              {/* 6. Pincode Filter */}
-              <div style={{ marginBottom: '12px' }}>
-                <label className="form-label" style={{ fontSize: '0.78rem' }}>Pincode:</label>
-                <input
-                  type="text"
-                  className="form-input"
-                  placeholder="e.g. 743221, 700001..."
-                  value={selectedPincode}
-                  onChange={(e) => setSelectedPincode(e.target.value)}
-                  style={{ fontSize: '0.8rem', padding: '6px 10px', width: '100%' }}
-                />
-              </div>
-
-              {/* 7. Status Filter */}
-              <div style={{ marginBottom: '12px' }}>
-                <label className="form-label" style={{ fontSize: '0.78rem' }}>Status:</label>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '4px' }}>
-                  {['All', 'Pending', 'In Progress', 'Resolved'].map(s => (
-                    <button
-                      key={s}
                       type="button"
-                      onClick={() => setSelectedStatus(s)}
-                      className="btn btn-sm"
-                      style={{
-                        padding: '4px 2px',
-                        fontSize: '0.68rem',
-                        fontWeight: selectedStatus === s ? 700 : 500,
-                        background: selectedStatus === s ? 'var(--accent-primary)' : 'var(--bg-surface-elevated)',
-                        color: selectedStatus === s ? '#fff' : 'var(--text-secondary)',
-                        border: selectedStatus === s ? '1px solid var(--accent-primary)' : '1px solid var(--border-subtle)',
-                        borderRadius: '4px'
-                      }}
+                      onClick={() => setShowHotspots(!showHotspots)}
+                      className={`btn btn-sm heatmap-hotspot-toggle ${showHotspots ? 'is-active' : ''}`}
                     >
-                      {s}
+                      <span style={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 600 }}>
+                        <Flame size={14} color={showHotspots ? '#ef4444' : 'var(--text-muted)'} />
+                        {showHotspots ? 'Civic Hotspots Layer (Active)' : 'Civic Hotspots Layer (Hidden)'}
+                      </span>
+                      <span className="heatmap-hotspot-count">
+                        {hotspots.length}
+                      </span>
                     </button>
-                  ))}
-                </div>
-              </div>
+                  </div>
 
-              {/* 8. Date Range Filter */}
-              <div style={{ marginBottom: '12px' }}>
-                <label className="form-label" style={{ fontSize: '0.78rem' }}>Date Range:</label>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
-                  <div>
-                    <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>From:</span>
-                    <input
-                      type="date"
-                      className="form-input"
-                      value={startDate}
-                      onChange={(e) => setStartDate(e.target.value)}
-                      style={{ fontSize: '0.74rem', padding: '4px 6px', width: '100%' }}
+                  {/* 1. District Cascading Dropdown */}
+                  <div style={{ marginBottom: '12px' }}>
+                    <label className="form-label" style={{ fontSize: '0.78rem' }}>West Bengal District:</label>
+                    <SearchableSelect
+                      options={districts.map(d => ({
+                        value: String(d.id),
+                        label: d.name,
+                        secondary: `${d.division} Division • HQ: ${d.headquarters}`
+                      }))}
+                      labelKey="label"
+                      valueKey="value"
+                      secondaryKey="secondary"
+                      value={selectedDistrictId}
+                      onChange={(val, opt) => {
+                        setSelectedDistrictId(val);
+                        setSelectedDistrict(opt ? opt.label : '');
+                      }}
+                      placeholder="Select District (All 23)..."
+                      searchPlaceholder="Search district..."
+                      storageKey="gis_recent_districts"
                     />
                   </div>
-                  <div>
-                    <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>To:</span>
-                    <input
-                      type="date"
-                      className="form-input"
-                      value={endDate}
-                      onChange={(e) => setEndDate(e.target.value)}
-                      style={{ fontSize: '0.74rem', padding: '4px 6px', width: '100%' }}
+
+                  {/* 2. Sub-Division Dropdown (Cascades from District) */}
+                  {selectedDistrictId && subdivisions.length > 0 && (
+                    <div style={{ marginBottom: '12px' }}>
+                      <label className="form-label" style={{ fontSize: '0.78rem' }}>Subdivision:</label>
+                      <SearchableSelect
+                        options={subdivisions.map(s => ({
+                          value: String(s.id),
+                          label: s.name,
+                          secondary: `Subdivision of ${selectedDistrict}`
+                        }))}
+                        labelKey="label"
+                        valueKey="value"
+                        secondaryKey="secondary"
+                        value={selectedSubdivisionId}
+                        onChange={(val, opt) => {
+                          setSelectedSubdivisionId(val);
+                          setSelectedSubdivision(opt ? opt.label : '');
+                        }}
+                        placeholder="All Subdivisions..."
+                        searchPlaceholder="Search subdivision..."
+                        storageKey="gis_recent_subdivisions"
+                      />
+                    </div>
+                  )}
+
+                  {/* 3. Administrative Type (Urban / Rural / All) */}
+                  <div style={{ marginBottom: '12px' }}>
+                    <label className="form-label" style={{ fontSize: '0.78rem' }}>Local Body Category:</label>
+                    <div className="heatmap-grid-3">
+                      {[
+                        { key: 'ALL', label: 'All Bodies' },
+                        { key: 'Urban', label: 'Urban (ULB)' },
+                        { key: 'Rural', label: 'Rural (GP)' }
+                      ].map(tab => (
+                        <button
+                          key={tab.key}
+                          type="button"
+                          onClick={() => setAdminType(tab.key)}
+                          className={`btn btn-sm heatmap-seg-btn ${adminType === tab.key ? 'is-active' : ''}`}
+                        >
+                          {tab.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* 4A. Urban Hierarchy: Municipality/Corporation & Ward */}
+                  {(adminType === 'Urban' || adminType === 'ALL') && ulbs.length > 0 && (
+                    <div style={{ marginBottom: '12px' }}>
+                      <label className="form-label" style={{ fontSize: '0.78rem' }}>Municipality / ULB:</label>
+                      <SearchableSelect
+                        options={ulbs.map(u => ({
+                          value: String(u.id),
+                          label: u.name,
+                          secondary: `${u.type} • ${u.wards_count || 0} Wards`
+                        }))}
+                        labelKey="label"
+                        valueKey="value"
+                        secondaryKey="secondary"
+                        value={selectedULBId}
+                        onChange={(val, opt) => {
+                          setSelectedULBId(val);
+                          setSelectedULB(opt ? opt.label : '');
+                        }}
+                        placeholder="Select ULB..."
+                        searchPlaceholder="Search municipality..."
+                        storageKey="gis_recent_ulbs"
+                      />
+                    </div>
+                  )}
+
+                  {selectedULBId && wards.length > 0 && (
+                    <div style={{ marginBottom: '12px' }}>
+                      <label className="form-label" style={{ fontSize: '0.78rem' }}>Ward:</label>
+                      <SearchableSelect
+                        options={wards.map(w => ({
+                          value: w.ward_name,
+                          label: w.ward_name,
+                          secondary: `Ward in ${selectedULB}`
+                        }))}
+                        labelKey="label"
+                        valueKey="value"
+                        secondaryKey="secondary"
+                        value={selectedWard}
+                        onChange={(val) => setSelectedWard(val)}
+                        placeholder="All Wards..."
+                        searchPlaceholder="Search ward..."
+                        storageKey="gis_recent_wards"
+                      />
+                    </div>
+                  )}
+
+                  {/* 4B. Rural Hierarchy: CD Block & Gram Panchayat */}
+                  {(adminType === 'Rural' || adminType === 'ALL') && blocks.length > 0 && (
+                    <div style={{ marginBottom: '12px' }}>
+                      <label className="form-label" style={{ fontSize: '0.78rem' }}>CD Block:</label>
+                      <SearchableSelect
+                        options={blocks.map(b => ({
+                          value: String(b.id),
+                          label: b.name,
+                          secondary: `Block HQ: ${b.headquarters || 'N/A'}`
+                        }))}
+                        labelKey="label"
+                        valueKey="value"
+                        secondaryKey="secondary"
+                        value={selectedBlockId}
+                        onChange={(val, opt) => {
+                          setSelectedBlockId(val);
+                          setSelectedBlock(opt ? opt.label : '');
+                        }}
+                        placeholder="Select CD Block..."
+                        searchPlaceholder="Search block..."
+                        storageKey="gis_recent_blocks"
+                      />
+                    </div>
+                  )}
+
+                  {selectedBlockId && gramPanchayats.length > 0 && (
+                    <div style={{ marginBottom: '12px' }}>
+                      <label className="form-label" style={{ fontSize: '0.78rem' }}>Gram Panchayat:</label>
+                      <SearchableSelect
+                        options={gramPanchayats.map(g => ({
+                          value: String(g.id),
+                          label: g.name,
+                          secondary: `GP in ${selectedBlock}`
+                        }))}
+                        labelKey="label"
+                        valueKey="value"
+                        secondaryKey="secondary"
+                        value={selectedGPId}
+                        onChange={(val, opt) => {
+                          setSelectedGPId(val);
+                          setSelectedGP(opt ? opt.label : '');
+                        }}
+                        placeholder="All Gram Panchayats..."
+                        searchPlaceholder="Search Gram Panchayat..."
+                        storageKey="gis_recent_gps"
+                      />
+                    </div>
+                  )}
+
+                  {/* 5. Police Station Jurisdiction Filter */}
+                  <div style={{ marginBottom: '12px' }}>
+                    <label className="form-label" style={{ fontSize: '0.78rem' }}>Police Station Jurisdiction:</label>
+                    <SearchableSelect
+                      options={policeStations.map(p => ({
+                        value: p.name,
+                        label: p.name,
+                        secondary: p.commissionerate || 'District Police'
+                      }))}
+                      labelKey="label"
+                      valueKey="value"
+                      secondaryKey="secondary"
+                      value={selectedPS}
+                      onChange={(val) => setSelectedPS(val)}
+                      placeholder="All Police Stations..."
+                      searchPlaceholder="Search police station..."
+                      storageKey="gis_recent_ps"
                     />
                   </div>
-                </div>
-              </div>
 
-              {/* 9. Priority Filter */}
-              <div style={{ marginBottom: '12px' }}>
-                <label className="form-label" style={{ fontSize: '0.78rem' }}>Priority:</label>
-                <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
-                  {['All', 'CRITICAL', 'HIGH', 'MEDIUM', 'LOW'].map(p => (
-                    <button
-                      key={p}
-                      onClick={() => setSelectedPriority(p)}
-                      className="btn btn-sm"
-                      style={{
-                        padding: '3px 8px',
-                        fontSize: '0.72rem',
-                        background: selectedPriority === p ? 'var(--accent-primary)' : 'var(--bg-surface-elevated)',
-                        color: selectedPriority === p ? '#fff' : 'var(--text-secondary)',
-                        border: selectedPriority === p ? '1px solid var(--accent-primary)' : '1px solid var(--border-subtle)'
-                      }}
+                  {/* 6. Pincode Filter */}
+                  <div style={{ marginBottom: '12px' }}>
+                    <label className="form-label" style={{ fontSize: '0.78rem' }}>Pincode:</label>
+                    <input
+                      type="text"
+                      className="form-input"
+                      placeholder="e.g. 743221, 700001..."
+                      value={selectedPincode}
+                      onChange={(e) => setSelectedPincode(e.target.value)}
+                      style={{ fontSize: '0.8rem', padding: '7px 10px', width: '100%' }}
+                    />
+                  </div>
+
+                  {/* 7. Status Filter */}
+                  <div style={{ marginBottom: '12px' }}>
+                    <label className="form-label" style={{ fontSize: '0.78rem' }}>Status:</label>
+                    <div className="heatmap-grid-4">
+                      {['All', 'Pending', 'In Progress', 'Resolved'].map(s => (
+                        <button
+                          key={s}
+                          type="button"
+                          onClick={() => setSelectedStatus(s)}
+                          className={`btn btn-sm heatmap-seg-btn ${selectedStatus === s ? 'is-active' : ''}`}
+                        >
+                          {s}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* 8. Date Range Filter */}
+                  <div style={{ marginBottom: '12px' }}>
+                    <label className="form-label" style={{ fontSize: '0.78rem' }}>Date Range:</label>
+                    <div className="heatmap-date-grid">
+                      <div style={{ minWidth: 0 }}>
+                        <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>From:</span>
+                        <input
+                          type="date"
+                          className="form-input"
+                          value={startDate}
+                          onChange={(e) => setStartDate(e.target.value)}
+                          style={{ fontSize: '0.76rem', padding: '6px 8px', width: '100%', minWidth: 0 }}
+                        />
+                      </div>
+                      <div style={{ minWidth: 0 }}>
+                        <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>To:</span>
+                        <input
+                          type="date"
+                          className="form-input"
+                          value={endDate}
+                          onChange={(e) => setEndDate(e.target.value)}
+                          style={{ fontSize: '0.76rem', padding: '6px 8px', width: '100%', minWidth: 0 }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 9. Priority Filter */}
+                  <div style={{ marginBottom: '12px' }}>
+                    <label className="form-label" style={{ fontSize: '0.78rem' }}>Priority:</label>
+                    <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap' }}>
+                      {['All', 'CRITICAL', 'HIGH', 'MEDIUM', 'LOW'].map(p => (
+                        <button
+                          key={p}
+                          type="button"
+                          onClick={() => setSelectedPriority(p)}
+                          className={`btn btn-sm heatmap-seg-btn heatmap-prio-pill ${selectedPriority === p ? 'is-active' : ''}`}
+                        >
+                          {p}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* 10. Category Filter */}
+                  <div style={{ marginBottom: '4px' }}>
+                    <label className="form-label" style={{ fontSize: '0.78rem' }}>Category:</label>
+                    <select
+                      className="form-select"
+                      value={selectedCategory}
+                      onChange={(e) => setSelectedCategory(e.target.value)}
+                      style={{ fontSize: '0.82rem', padding: '7px 10px' }}
                     >
-                      {p}
-                    </button>
-                  ))}
+                      <option value="All">All Categories</option>
+                      {(categories.length > 0 ? categories : [
+                        'Roads & Public Works',
+                        'Solid Waste Management',
+                        'Street Lighting & Electrical',
+                        'Water Supply',
+                        'Drainage & Sewerage',
+                        'Electricity & Power',
+                        'Traffic & Road Safety',
+                        'Police & Law Enforcement',
+                        'Cyber Crime',
+                        'Women & Child Safety',
+                        'Fire & Emergency Services',
+                        'Public Health & Sanitation'
+                      ]).map(c => (
+                        <option key={c} value={c}>{c}</option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
-              </div>
-
-              {/* 10. Category Filter */}
-              <div style={{ marginBottom: '6px' }}>
-                <label className="form-label" style={{ fontSize: '0.78rem' }}>Category:</label>
-                <select 
-                  className="form-select"
-                  value={selectedCategory}
-                  onChange={(e) => setSelectedCategory(e.target.value)}
-                  style={{ fontSize: '0.8rem', padding: '6px 10px' }}
-                >
-                  <option value="All">All Categories</option>
-                  {[
-                    'Road Damage', 
-                    'Garbage & Waste', 
-                    'Streetlight', 
-                    'Water Supply', 
-                    'Drainage & Sewage', 
-                    'Electricity', 
-                    'Traffic & Signals',
-                    'Police & Law Enforcement',
-                    'Cyber Crime',
-                    'Women & Child Safety'
-                  ].map(c => (
-                    <option key={c} value={c}>{c}</option>
-                  ))}
-                </select>
-              </div>
+              )}
             </Card>
 
             {/* Selected Incident Quick-Inspector */}
             {activeInspectorPoint ? (
-              <Card style={{ padding: '18px', borderLeft: `4px solid ${getHeatColor(activeInspectorPoint)}` }}>
-                <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', marginBottom: '8px' }}>
+              <Card className="heatmap-inspector-card" style={{ padding: '18px', borderLeft: `4px solid ${getHeatColor(activeInspectorPoint)}` }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', gap: '8px', flexWrap: 'wrap' }}>
+                  {activeInspectorPoint.tracking_id ? (
+                    <span style={{ fontFamily: 'monospace', fontSize: '0.78rem', fontWeight: 700, color: 'var(--accent-primary)' }}>
+                      #{activeInspectorPoint.tracking_id}
+                    </span>
+                  ) : <span />}
                   <Badge variant={activeInspectorPoint.priority}>
                     {activeInspectorPoint.priority}
                   </Badge>
                 </div>
 
-                <h4 style={{ fontSize: '0.94rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '8px' }}>
+                <h4 style={{ fontSize: '0.94rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '8px', lineHeight: 1.35 }}>
                   {activeInspectorPoint.title}
                 </h4>
 
-                <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginBottom: '10px', display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginBottom: '10px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
-                    <MapPin size={13} color="var(--accent-primary)" />
+                    <MapPin size={13} color="var(--accent-primary)" style={{ flexShrink: 0 }} />
                     <span>
                       {activeInspectorPoint.district || 'West Bengal'}
                       {activeInspectorPoint.subdivision && ` • ${activeInspectorPoint.subdivision} Subdiv`}
                     </span>
                   </div>
-                  <div style={{ paddingLeft: '18px', color: 'var(--text-muted)' }}>
-                    {activeInspectorPoint.municipality ? (
-                      <span>🏛️ ULB: {activeInspectorPoint.municipality}</span>
-                    ) : activeInspectorPoint.block ? (
-                      <span>🌾 Block: {activeInspectorPoint.block} {activeInspectorPoint.gram_panchayat ? `(GP: ${activeInspectorPoint.gram_panchayat})` : ''}</span>
-                    ) : null}
-                  </div>
+                  {(activeInspectorPoint.municipality || activeInspectorPoint.block) && (
+                    <div style={{ paddingLeft: '18px', color: 'var(--text-muted)' }}>
+                      {activeInspectorPoint.municipality ? (
+                        <span>🏛️ ULB: {activeInspectorPoint.municipality}</span>
+                      ) : (
+                        <span>🌾 Block: {activeInspectorPoint.block} {activeInspectorPoint.gram_panchayat ? `(GP: ${activeInspectorPoint.gram_panchayat})` : ''}</span>
+                      )}
+                    </div>
+                  )}
                   {activeInspectorPoint.police_station && (
-                    <div style={{ paddingLeft: '18px', color: '#c084fc', fontSize: '0.74rem' }}>
+                    <div style={{ paddingLeft: '18px', color: 'var(--accent-purple, #7c3aed)', fontSize: '0.74rem', fontWeight: 600 }}>
                       🚓 PS: {activeInspectorPoint.police_station}
                     </div>
                   )}
-                  <div style={{ paddingLeft: '18px', fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                    Coords: {activeInspectorPoint.lat.toFixed(4)}, {activeInspectorPoint.lng.toFixed(4)}
+                  <div style={{ paddingLeft: '18px', fontSize: '0.72rem', color: 'var(--text-muted)', fontFamily: 'monospace' }}>
+                    Coords: {Number(activeInspectorPoint.lat).toFixed(4)}, {Number(activeInspectorPoint.lng).toFixed(4)}
                   </div>
                 </div>
 
-                <div style={{ 
-                  background: 'var(--bg-surface-elevated)', 
-                  padding: '8px 12px', 
-                  borderRadius: 'var(--radius-sm)', 
-                  marginBottom: '12px',
-                  fontSize: '0.76rem'
-                }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '2px' }}>
+                <div className="heatmap-inspector-meta">
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', marginBottom: '4px' }}>
                     <span style={{ color: 'var(--text-muted)' }}>Category:</span>
-                    <strong style={{ color: 'var(--text-primary)' }}>{activeInspectorPoint.category}</strong>
+                    <strong style={{ color: 'var(--text-primary)', textAlign: 'right' }}>{activeInspectorPoint.category}</strong>
                   </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
                     <span style={{ color: 'var(--text-muted)' }}>Status:</span>
-                    <strong style={{ color: 'var(--accent-cyan)' }}>{activeInspectorPoint.status || 'Active'}</strong>
+                    <strong style={{ color: 'var(--accent-primary)', textAlign: 'right' }}>{activeInspectorPoint.status || 'Active'}</strong>
                   </div>
                 </div>
 
                 {setSelectedComplaintId && (
                   <button
+                    type="button"
                     className="btn btn-primary btn-sm"
                     style={{ width: '100%', fontSize: '0.8rem' }}
                     onClick={() => {
@@ -1087,7 +1091,11 @@ export default function HeatmapPage({ setCurrentRoute, setSelectedComplaintId })
                   </button>
                 )}
               </Card>
-            ) : null}
+            ) : (
+              <Card style={{ padding: '18px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.84rem' }}>
+                No incident markers match the current filters. Try adjusting filters or resetting.
+              </Card>
+            )}
 
           </div>
         </div>

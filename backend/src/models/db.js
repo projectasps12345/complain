@@ -1099,6 +1099,72 @@ class RelationalStorage {
     };
   }
 
+  /**
+   * Permanently delete a user and cascade-clean their filed complaints,
+   * feedback, notifications, and associated evidence records.
+   */
+  deleteUserById(userId) {
+    this.load();
+    const uid = Number(userId);
+    if (!Number.isFinite(uid)) return null;
+
+    const targetUser = (this.data.users || []).find(u => Number(u.id) === uid);
+    if (!targetUser) return null;
+
+    const userComplaints = (this.data.complaints || []).filter(
+      c => Number(c.citizen_id) === uid
+    );
+
+    const collectedEvidence = [];
+    let deletedComplaintsCount = 0;
+
+    this.runInBatch(() => {
+      for (const comp of userComplaints) {
+        const res = this.deleteComplaintById(comp.id);
+        if (res) {
+          deletedComplaintsCount++;
+          if (Array.isArray(res.deletedEvidence) && res.deletedEvidence.length > 0) {
+            collectedEvidence.push(...res.deletedEvidence);
+          }
+        }
+      }
+
+      const beforeUsers = (this.data.users || []).length;
+      const beforeFeedback = (this.data.feedback || []).length;
+      const beforeNotifs = (this.data.notifications || []).length;
+
+      this.data.users = (this.data.users || []).filter(u => Number(u.id) !== uid);
+      this.data.feedback = (this.data.feedback || []).filter(f => Number(f.citizen_id) !== uid);
+      this.data.notifications = (this.data.notifications || []).filter(n => Number(n.user_id) !== uid);
+
+      if (
+        this.data.users.length !== beforeUsers ||
+        this.data.feedback.length !== beforeFeedback ||
+        this.data.notifications.length !== beforeNotifs
+      ) {
+        this.save();
+      }
+    });
+
+    try {
+      const mongoose = require('mongoose');
+      if (mongoose.connection.readyState === 1) {
+        const mongoModels = require('./mongo');
+        mongoModels.User?.deleteOne({ id: uid }).catch(() => {});
+        mongoModels.Feedback?.deleteMany({ citizen_id: uid }).catch(() => {});
+        mongoModels.Notification?.deleteMany({ user_id: uid }).catch(() => {});
+      }
+    } catch (_) {
+      // silent catch when MongoDB is unavailable
+    }
+
+    return {
+      deletedUser: targetUser,
+      deletedComplaintsCount,
+      deletedEvidence: collectedEvidence
+    };
+  }
+
   updateUserPassword(idOrEmail, newPasswordHash) {
     this.load();
     const isNum = typeof idOrEmail === 'number' || /^\d+$/.test(String(idOrEmail));

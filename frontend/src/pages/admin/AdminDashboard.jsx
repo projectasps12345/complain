@@ -1,15 +1,15 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { 
-  Building2, 
-  Users, 
-  ShieldAlert, 
-  Filter, 
-  RotateCw, 
-  Edit3, 
-  UserPlus, 
-  Eye, 
-  Flame, 
-  BrainCircuit, 
+import {
+  Building2,
+  Users,
+  ShieldAlert,
+  Filter,
+  RotateCw,
+  Edit3,
+  UserPlus,
+  Eye,
+  Flame,
+  BrainCircuit,
   Download,
   AlertTriangle,
   MapPin,
@@ -142,6 +142,15 @@ export default function AdminDashboard({ setCurrentRoute, setSelectedComplaintId
   const [deleteSubmitting, setDeleteSubmitting] = useState(false);
   const [deleteError, setDeleteError] = useState(null);
 
+  // Citizens Directory & User Management
+  const [citizens, setCitizens] = useState([]);
+  const [citizensLoading, setCitizensLoading] = useState(false);
+  const [citizenSearch, setCitizenSearch] = useState('');
+  const [selectedCitizen, setSelectedCitizen] = useState(null);
+  const [deleteTargetUser, setDeleteTargetUser] = useState(null);
+  const [deleteUserSubmitting, setDeleteUserSubmitting] = useState(false);
+  const [deleteUserError, setDeleteUserError] = useState(null);
+
   const fetchAdminData = async () => {
     try {
       const [kpiRes, compRes, deptRes, offRes, breakRes, perfRes, hotRes] = await Promise.all([
@@ -206,6 +215,18 @@ export default function AdminDashboard({ setCurrentRoute, setSelectedComplaintId
     }
   }, [registryType, registrySearch]);
 
+  const fetchCitizens = useCallback(async () => {
+    setCitizensLoading(true);
+    try {
+      const res = await api.get('/admin/citizens');
+      setCitizens(res.data.citizens || []);
+    } catch (err) {
+      console.error('Failed to load citizens directory:', err);
+    } finally {
+      setCitizensLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     fetchAdminData();
   }, []);
@@ -215,8 +236,10 @@ export default function AdminDashboard({ setCurrentRoute, setSelectedComplaintId
       fetchGeographicAnalytics();
     } else if (activeTab === 'registry') {
       fetchRegistryEntities();
+    } else if (activeTab === 'citizens') {
+      fetchCitizens();
     }
-  }, [activeTab, fetchRegistryEntities]);
+  }, [activeTab, fetchRegistryEntities, fetchCitizens]);
 
   const handleOverrideSubmit = async (e) => {
     e.preventDefault();
@@ -281,6 +304,27 @@ export default function AdminDashboard({ setCurrentRoute, setSelectedComplaintId
       setDeleteError(err.response?.data?.error || 'Failed to delete complaint');
     } finally {
       setDeleteSubmitting(false);
+    }
+  };
+
+  const handleDeleteUserSubmit = async () => {
+    if (!deleteTargetUser) return;
+    setDeleteUserSubmitting(true);
+    setDeleteUserError(null);
+    try {
+      await api.delete(`/admin/users/${deleteTargetUser.id}`);
+      const deletedId = deleteTargetUser.id;
+      setCitizens(prev => prev.filter(u => u.id !== deletedId));
+      if (selectedCitizen && selectedCitizen.id === deletedId) {
+        setSelectedCitizen(null);
+      }
+      setDeleteTargetUser(null);
+      fetchAdminData();
+      fetchCitizens();
+    } catch (err) {
+      setDeleteUserError(err.response?.data?.error || 'Failed to delete user');
+    } finally {
+      setDeleteUserSubmitting(false);
     }
   };
 
@@ -398,59 +442,66 @@ export default function AdminDashboard({ setCurrentRoute, setSelectedComplaintId
             </p>
           </div>
 
-          <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-            <button 
-              className="btn btn-primary btn-sm"
+          <div className="admin-header-actions" style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+            <button
+              className="btn btn-primary btn-sm admin-action-ai"
               onClick={handleGenerateExecutiveSummary}
               style={{ background: 'linear-gradient(135deg, #8b5cf6, #3b82f6)', fontWeight: 700, borderColor: '#8b5cf6' }}
             >
-              <BrainCircuit size={15} /> 📑 Generate AI Executive Summary
+              <BrainCircuit size={15} style={{ flexShrink: 0 }} />
+              <span>Generate AI Executive Summary</span>
             </button>
-            <button 
-              className="btn btn-secondary btn-sm"
+            <button
+              className="btn btn-secondary btn-sm admin-action-sla"
               onClick={handleTriggerSLA}
-              style={{ color: '#f87171', borderColor: 'rgba(248, 113, 113, 0.4)' }}
+              style={{ color: '#ef4444', borderColor: 'rgba(239, 68, 68, 0.4)' }}
             >
-              <ShieldAlert size={15} /> Run SLA Watchdog
+              <ShieldAlert size={15} style={{ flexShrink: 0 }} />
+              <span>Run SLA Watchdog</span>
             </button>
-            <button 
-              className="btn btn-primary btn-sm"
+            <button
+              className="btn btn-primary btn-sm admin-action-map"
               onClick={() => setCurrentRoute('gis-heatmap')}
             >
-              <Flame size={15} /> Open GIS Heatmap
-            </button>
-            <button 
-              className="btn btn-secondary btn-sm"
-              onClick={() => setCurrentRoute('ml-inspector')}
-              style={{ color: 'var(--accent-cyan)' }}
-            >
-              <BrainCircuit size={15} /> Inspect ML Engine
+              <Flame size={15} style={{ flexShrink: 0 }} />
+              <span>Open GIS Heatmap</span>
             </button>
           </div>
         </div>
 
         {/* Top Executive Tabs Navigation */}
-        <div className="tabs-scroll-row" style={{ marginBottom: '24px', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '12px' }}>
+        <div className="tabs-scroll-row admin-exec-tabs" style={{ marginBottom: '24px', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '12px' }}>
           <button
-            className={`btn btn-sm ${activeTab === 'complaints' ? 'btn-primary' : 'btn-secondary'}`}
+            className={`btn btn-sm admin-exec-tab-btn ${activeTab === 'complaints' ? 'btn-primary' : 'btn-secondary'}`}
             onClick={() => setActiveTab('complaints')}
-            style={{ display: 'flex', alignItems: 'center', gap: '8px' }}
           >
-            <Layers size={16} /> Master Complaints Register
+            <Layers size={15} style={{ flexShrink: 0 }} />
+            <span className="desktop-only">Master Complaints Register</span>
+            <span className="mobile-only">Complaints</span>
           </button>
           <button
-            className={`btn btn-sm ${activeTab === 'geographic' ? 'btn-primary' : 'btn-secondary'}`}
+            className={`btn btn-sm admin-exec-tab-btn ${activeTab === 'geographic' ? 'btn-primary' : 'btn-secondary'}`}
             onClick={() => setActiveTab('geographic')}
-            style={{ display: 'flex', alignItems: 'center', gap: '8px' }}
           >
-            <Compass size={16} /> Geographic & Hotspot Analytics
+            <Compass size={15} style={{ flexShrink: 0 }} />
+            <span className="desktop-only">Geographic &amp; Hotspot Analytics</span>
+            <span className="mobile-only">Analytics</span>
           </button>
           <button
-            className={`btn btn-sm ${activeTab === 'registry' ? 'btn-primary' : 'btn-secondary'}`}
+            className={`btn btn-sm admin-exec-tab-btn ${activeTab === 'registry' ? 'btn-primary' : 'btn-secondary'}`}
             onClick={() => setActiveTab('registry')}
-            style={{ display: 'flex', alignItems: 'center', gap: '8px' }}
           >
-            <MapPin size={16} /> Super Admin Location Registry
+            <MapPin size={15} style={{ flexShrink: 0 }} />
+            <span className="desktop-only">Super Admin Location Registry</span>
+            <span className="mobile-only">Locations</span>
+          </button>
+          <button
+            className={`btn btn-sm admin-exec-tab-btn ${activeTab === 'citizens' ? 'btn-primary' : 'btn-secondary'}`}
+            onClick={() => setActiveTab('citizens')}
+          >
+            <Users size={15} style={{ flexShrink: 0 }} />
+            <span className="desktop-only">Citizens Directory</span>
+            <span className="mobile-only">Citizens</span>
           </button>
         </div>
 
@@ -530,22 +581,22 @@ export default function AdminDashboard({ setCurrentRoute, setSelectedComplaintId
             </div>
 
             {/* Master Complaints Register */}
-            <div className="glass-card" style={{ padding: '24px', marginBottom: '35px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '14px', marginBottom: '20px' }}>
+            <div className="glass-card" style={{ padding: 'clamp(14px, 3vw, 24px)', marginBottom: '35px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '14px', marginBottom: '16px' }}>
                 <div>
                   <h2 style={{ fontSize: '1.25rem', color: 'var(--text-primary)', margin: 0 }}>
-                    West Bengal Civic & Law Enforcement Complaints
+                    West Bengal Civic &amp; Law Enforcement Complaints
                   </h2>
                   <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginTop: '2px' }}>
-                    Showing {filteredComplaints.length} of {complaints.length} total municipal & rural tickets
+                    Showing {filteredComplaints.length} of {complaints.length} total municipal &amp; rural tickets
                   </div>
                 </div>
 
                 {/* Filter & Search Bar */}
                 <div className="admin-filter-bar" style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
-                  <div style={{ position: 'relative', minWidth: 'min(100%, 200px)', flex: '1 1 180px' }}>
-                    <Search size={14} style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
-                    <input 
+                  <div className="admin-filter-search" style={{ position: 'relative', minWidth: 'min(100%, 200px)', flex: '1 1 200px', height: '36px' }}>
+                    <Search size={14} style={{ position: 'absolute', left: '11px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', pointerEvents: 'none' }} />
+                    <input
                       type="text"
                       className="form-input"
                       placeholder="Search location / title..."
@@ -576,10 +627,10 @@ export default function AdminDashboard({ setCurrentRoute, setSelectedComplaintId
                     <option value="LOW">Low</option>
                   </select>
 
-                  <select 
-                    className="form-select" 
-                    style={{ width: 'auto', padding: '6px 10px', fontSize: '0.8rem' }} 
-                    value={selectedClearance} 
+                  <select
+                    className="form-select"
+                    style={{ width: 'auto', padding: '6px 10px', fontSize: '0.8rem' }}
+                    value={selectedClearance}
                     onChange={(e) => setSelectedClearance(e.target.value)}
                   >
                     <option value="all">All Clearance Tiers</option>
@@ -589,7 +640,7 @@ export default function AdminDashboard({ setCurrentRoute, setSelectedComplaintId
                     <option value="STANDARD_REVIEW">Standard Queue</option>
                   </select>
 
-                  <button 
+                  <button
                     className={`btn btn-sm ${onlyEscalated ? 'btn-danger' : 'btn-secondary'}`}
                     onClick={() => setOnlyEscalated(!onlyEscalated)}
                   >
@@ -623,9 +674,9 @@ export default function AdminDashboard({ setCurrentRoute, setSelectedComplaintId
                       const isBreached = (c.sla_deadline && new Date(c.sla_deadline) < new Date() && c.status !== 'Resolved') || c.is_escalated === 1;
 
                       return (
-                        <tr 
-                          key={c.id} 
-                          style={{ 
+                        <tr
+                          key={c.id}
+                          style={{
                             borderBottom: '1px solid var(--border-subtle)',
                             background: isBreached ? 'rgba(239, 68, 68, 0.05)' : 'transparent'
                           }}
@@ -637,7 +688,7 @@ export default function AdminDashboard({ setCurrentRoute, setSelectedComplaintId
                           <td style={{ padding: '12px 14px', minWidth: '220px', maxWidth: '300px' }}>
                             <div style={{ fontWeight: 600, color: 'var(--text-primary)', marginBottom: '2px', wordBreak: 'normal', overflowWrap: 'break-word' }}>{c.title}</div>
                             <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
-                              📍 {c.district || 'West Bengal'} 
+                              📍 {c.district || 'West Bengal'}
                               {c.municipality ? ` • ${c.municipality}` : c.block ? ` • ${c.block}` : ''}
                             </div>
                           </td>
@@ -645,7 +696,7 @@ export default function AdminDashboard({ setCurrentRoute, setSelectedComplaintId
                           <td style={{ padding: '12px 14px', fontSize: '0.75rem', color: 'var(--text-secondary)', minWidth: '150px' }}>
                             {c.ward && <div style={{ whiteSpace: 'nowrap' }}>🏛️ {c.ward}</div>}
                             {c.gram_panchayat && <div style={{ whiteSpace: 'nowrap' }}>🌾 GP: {c.gram_panchayat}</div>}
-                            {c.police_station && <div style={{ color: '#c084fc', whiteSpace: 'nowrap' }}>🚓 PS: {c.police_station}</div>}
+                            {c.police_station && <div style={{ color: 'var(--accent-purple, #7c3aed)', whiteSpace: 'nowrap', fontWeight: 600 }}>🚓 PS: {c.police_station}</div>}
                           </td>
 
                           <td style={{ padding: '12px 14px', whiteSpace: 'nowrap' }}>
@@ -663,20 +714,19 @@ export default function AdminDashboard({ setCurrentRoute, setSelectedComplaintId
                                   letterSpacing: '0.04em',
                                   display: 'inline-block',
                                   background: c.visual_analyses[0].clearance_tier === 'FLAGGED_FRAUD_REVIEW' ? 'rgba(239, 68, 68, 0.15)' :
-                                              c.visual_analyses[0].clearance_tier === 'MANDATORY_OFFICER_TRIAGE' ? 'rgba(245, 158, 11, 0.15)' :
-                                              c.visual_analyses[0].clearance_tier === 'AUTO_CLEARED' ? 'rgba(16, 185, 129, 0.15)' : 'rgba(59, 130, 246, 0.15)',
+                                    c.visual_analyses[0].clearance_tier === 'MANDATORY_OFFICER_TRIAGE' ? 'rgba(245, 158, 11, 0.15)' :
+                                      c.visual_analyses[0].clearance_tier === 'AUTO_CLEARED' ? 'rgba(16, 185, 129, 0.15)' : 'rgba(59, 130, 246, 0.15)',
                                   color: c.visual_analyses[0].clearance_tier === 'FLAGGED_FRAUD_REVIEW' ? '#ef4444' :
-                                         c.visual_analyses[0].clearance_tier === 'MANDATORY_OFFICER_TRIAGE' ? '#f59e0b' :
-                                         c.visual_analyses[0].clearance_tier === 'AUTO_CLEARED' ? '#10b981' : '#3b82f6',
-                                  border: `1px solid ${
-                                    c.visual_analyses[0].clearance_tier === 'FLAGGED_FRAUD_REVIEW' ? 'rgba(239, 68, 68, 0.4)' :
-                                    c.visual_analyses[0].clearance_tier === 'MANDATORY_OFFICER_TRIAGE' ? 'rgba(245, 158, 11, 0.4)' :
-                                    c.visual_analyses[0].clearance_tier === 'AUTO_CLEARED' ? 'rgba(16, 185, 129, 0.4)' : 'rgba(59, 130, 246, 0.4)'
-                                  }`
+                                    c.visual_analyses[0].clearance_tier === 'MANDATORY_OFFICER_TRIAGE' ? '#f59e0b' :
+                                      c.visual_analyses[0].clearance_tier === 'AUTO_CLEARED' ? '#10b981' : '#3b82f6',
+                                  border: `1px solid ${c.visual_analyses[0].clearance_tier === 'FLAGGED_FRAUD_REVIEW' ? 'rgba(239, 68, 68, 0.4)' :
+                                      c.visual_analyses[0].clearance_tier === 'MANDATORY_OFFICER_TRIAGE' ? 'rgba(245, 158, 11, 0.4)' :
+                                        c.visual_analyses[0].clearance_tier === 'AUTO_CLEARED' ? 'rgba(16, 185, 129, 0.4)' : 'rgba(59, 130, 246, 0.4)'
+                                    }`
                                 }}>
                                   {c.visual_analyses[0].clearance_tier === 'FLAGGED_FRAUD_REVIEW' ? '🛡️ FRAUD REVIEW' :
-                                   c.visual_analyses[0].clearance_tier === 'MANDATORY_OFFICER_TRIAGE' ? '⚠️ TRIAGE REQ' :
-                                   c.visual_analyses[0].clearance_tier === 'AUTO_CLEARED' ? '⚡ AUTO CLEARED' : 'STANDARD'}
+                                    c.visual_analyses[0].clearance_tier === 'MANDATORY_OFFICER_TRIAGE' ? '⚠️ TRIAGE REQ' :
+                                      c.visual_analyses[0].clearance_tier === 'AUTO_CLEARED' ? '⚡ AUTO CLEARED' : 'STANDARD'}
                                 </span>
                               </div>
                             )}
@@ -694,17 +744,16 @@ export default function AdminDashboard({ setCurrentRoute, setSelectedComplaintId
 
                           <td style={{ padding: '12px 14px', whiteSpace: 'nowrap' }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '4px' }}>
-                              <span className={`badge badge-status ${
-                                c.status === 'Resolved' ? 'badge-resolved' : 'badge-inprogress'
-                              }`} style={{ whiteSpace: 'nowrap' }}>
+                              <span className={`badge badge-status ${c.status === 'Resolved' ? 'badge-resolved' : 'badge-inprogress'
+                                }`} style={{ whiteSpace: 'nowrap' }}>
                                 {c.status}
                               </span>
                             </div>
                             {isBreached ? (
-                              <div style={{ 
-                                fontSize: '0.72rem', 
-                                color: '#ef4444', 
-                                fontWeight: 800, 
+                              <div style={{
+                                fontSize: '0.72rem',
+                                color: '#ef4444',
+                                fontWeight: 800,
                                 background: 'rgba(239, 68, 68, 0.15)',
                                 padding: '2px 6px',
                                 borderRadius: '4px',
@@ -725,42 +774,42 @@ export default function AdminDashboard({ setCurrentRoute, setSelectedComplaintId
 
                           <td style={{ padding: '12px 14px', textAlign: 'right', whiteSpace: 'nowrap' }}>
                             <div style={{ display: 'flex', gap: '6px', justifyContent: 'flex-end', flexWrap: 'nowrap' }}>
-                                {((c.evidence && c.evidence.length > 0) || c.image_url) && (
-                                  <button 
-                                    className="btn btn-secondary btn-sm"
-                                    title="Inspect AI Visual Evidence"
-                                    style={{ padding: '4px 8px', color: 'var(--accent-cyan)', whiteSpace: 'nowrap' }}
-                                    onClick={() => setInspectEvidenceComplaint(c)}
-                                  >
-                                    <Sparkles size={13} /> AI
-                                  </button>
-                                )}
-
-                                <button 
+                              {((c.evidence && c.evidence.length > 0) || c.image_url) && (
+                                <button
                                   className="btn btn-secondary btn-sm"
-                                  title="Override Priority"
-                                  style={{ padding: '4px 8px', color: '#f59e0b', whiteSpace: 'nowrap' }}
-                                  onClick={() => {
-                                    setOverridePriorityComplaint(c);
-                                    setNewPriority(c.priority);
-                                  }}
+                                  title="Inspect AI Visual Evidence"
+                                  style={{ padding: '4px 8px', color: 'var(--accent-cyan)', whiteSpace: 'nowrap' }}
+                                  onClick={() => setInspectEvidenceComplaint(c)}
                                 >
-                                  <Activity size={13} /> Prio
+                                  <Sparkles size={13} /> AI
                                 </button>
+                              )}
 
-                                <button 
-                                  className="btn btn-secondary btn-sm"
-                                  title="Override Department"
-                                  style={{ padding: '4px 8px', whiteSpace: 'nowrap' }}
-                                  onClick={() => {
-                                    setOverrideComplaint(c);
-                                    setOverrideDeptId(c.department_id || '');
-                                  }}
-                                >
-                                  <Edit3 size={13} /> Dept
-                                </button>
+                              <button
+                                className="btn btn-secondary btn-sm"
+                                title="Override Priority"
+                                style={{ padding: '4px 8px', color: '#f59e0b', whiteSpace: 'nowrap' }}
+                                onClick={() => {
+                                  setOverridePriorityComplaint(c);
+                                  setNewPriority(c.priority);
+                                }}
+                              >
+                                <Activity size={13} /> Prio
+                              </button>
 
-                              <button 
+                              <button
+                                className="btn btn-secondary btn-sm"
+                                title="Override Department"
+                                style={{ padding: '4px 8px', whiteSpace: 'nowrap' }}
+                                onClick={() => {
+                                  setOverrideComplaint(c);
+                                  setOverrideDeptId(c.department_id || '');
+                                }}
+                              >
+                                <Edit3 size={13} /> Dept
+                              </button>
+
+                              <button
                                 className="btn btn-secondary btn-sm"
                                 title="Assign Officer"
                                 style={{ padding: '4px 8px', whiteSpace: 'nowrap' }}
@@ -772,7 +821,7 @@ export default function AdminDashboard({ setCurrentRoute, setSelectedComplaintId
                                 <UserPlus size={13} /> Officer
                               </button>
 
-                              <button 
+                              <button
                                 className="btn btn-primary btn-sm"
                                 title="View Details"
                                 style={{ padding: '4px 8px', whiteSpace: 'nowrap' }}
@@ -849,7 +898,7 @@ export default function AdminDashboard({ setCurrentRoute, setSelectedComplaintId
                     <div style={{ fontSize: '2rem', fontWeight: 800, color: '#8b5cf6', marginTop: '4px' }}>
                       {geoAnalytics.summary.crimeCount}
                     </div>
-                    <div style={{ fontSize: '0.75rem', color: '#c084fc', marginTop: '2px' }}>
+                    <div style={{ fontSize: '0.75rem', color: 'var(--accent-purple, #7c3aed)', marginTop: '2px', fontWeight: 600 }}>
                       Shielded Jurisdiction Beats
                     </div>
                   </div>
@@ -857,7 +906,7 @@ export default function AdminDashboard({ setCurrentRoute, setSelectedComplaintId
 
                 {/* Grid: Districts Distribution & ULB vs Block */}
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 320px), 1fr))', gap: '20px' }}>
-                  
+
                   {/* Complaints by District */}
                   <div className="glass-card" style={{ padding: '22px' }}>
                     <h3 style={{ fontSize: '1.1rem', color: 'var(--text-primary)', marginBottom: '14px', display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -872,9 +921,9 @@ export default function AdminDashboard({ setCurrentRoute, setSelectedComplaintId
                             <span style={{ color: 'var(--accent-cyan)', fontWeight: 700 }}>{d.count} tickets</span>
                           </div>
                           <div style={{ width: '100%', height: '6px', background: 'var(--bg-surface-elevated)', borderRadius: '3px', overflow: 'hidden' }}>
-                            <div style={{ 
-                              width: `${Math.min(100, Math.max(8, (d.count / (geoAnalytics.summary.total || 1)) * 100))}%`, 
-                              height: '100%', 
+                            <div style={{
+                              width: `${Math.min(100, Math.max(8, (d.count / (geoAnalytics.summary.total || 1)) * 100))}%`,
+                              height: '100%',
                               background: 'linear-gradient(90deg, var(--accent-primary), var(--accent-cyan))',
                               borderRadius: '3px'
                             }} />
@@ -928,7 +977,7 @@ export default function AdminDashboard({ setCurrentRoute, setSelectedComplaintId
 
                 {/* Hotspot Wards, Gram Panchayats & Police Stations */}
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))', gap: '20px' }}>
-                  
+
                   {/* Top Hotspot Wards */}
                   <div className="glass-card" style={{ padding: '20px' }}>
                     <h4 style={{ fontSize: '0.98rem', color: 'var(--text-primary)', marginBottom: '12px' }}>
@@ -963,7 +1012,7 @@ export default function AdminDashboard({ setCurrentRoute, setSelectedComplaintId
                     {geoAnalytics.byPoliceStation.slice(0, 6).map(p => (
                       <div key={p.name} style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', borderBottom: '1px solid var(--border-subtle)', fontSize: '0.82rem' }}>
                         <span>{p.name}</span>
-                        <strong style={{ color: '#c084fc' }}>{p.count}</strong>
+                        <strong style={{ color: 'var(--accent-purple, #7c3aed)' }}>{p.count}</strong>
                       </div>
                     ))}
                   </div>
@@ -987,7 +1036,7 @@ export default function AdminDashboard({ setCurrentRoute, setSelectedComplaintId
                 </div>
               </div>
 
-              <button 
+              <button
                 className="btn btn-primary btn-sm"
                 onClick={() => setIsAddLocationOpen(true)}
               >
@@ -1032,7 +1081,7 @@ export default function AdminDashboard({ setCurrentRoute, setSelectedComplaintId
 
               <div style={{ position: 'relative', width: '220px' }}>
                 <Search size={14} style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
-                <input 
+                <input
                   type="text"
                   className="form-input"
                   placeholder={`Search ${registryType}...`}
@@ -1055,109 +1104,290 @@ export default function AdminDashboard({ setCurrentRoute, setSelectedComplaintId
                     ↔ Scroll horizontally to view all columns
                   </span>
                 </div>
-              <div className="table-responsive" style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch', width: '100%' }}>
-                <table style={{ minWidth: '780px', width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.84rem' }}>
-                  <thead>
-                    <tr style={{ borderBottom: '1px solid var(--border-subtle)', color: 'var(--text-secondary)' }}>
-                      <th style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>ID</th>
-                      <th style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>Name / Identifier</th>
-                      <th style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>Classification & Hierarchy</th>
-                      <th style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>Centroid Coordinates</th>
-                      <th style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>Status</th>
-                      <th style={{ padding: '10px 12px', textAlign: 'right', whiteSpace: 'nowrap' }}>Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {registryItems.slice(0, 30).map(item => {
-                      const isActive = item.is_active !== 0;
+                <div className="table-responsive" style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch', width: '100%' }}>
+                  <table style={{ minWidth: '780px', width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.84rem' }}>
+                    <thead>
+                      <tr style={{ borderBottom: '1px solid var(--border-subtle)', color: 'var(--text-secondary)' }}>
+                        <th style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>ID</th>
+                        <th style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>Name / Identifier</th>
+                        <th style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>Classification & Hierarchy</th>
+                        <th style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>Centroid Coordinates</th>
+                        <th style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>Status</th>
+                        <th style={{ padding: '10px 12px', textAlign: 'right', whiteSpace: 'nowrap' }}>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {registryItems.slice(0, 30).map(item => {
+                        const isActive = item.is_active !== 0;
 
-                      return (
-                        <tr key={item.id} style={{ borderBottom: '1px solid var(--border-subtle)', opacity: isActive ? 1 : 0.5 }}>
-                          <td style={{ padding: '10px 12px', fontFamily: 'monospace', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
-                            #{item.id}
-                          </td>
+                        return (
+                          <tr key={item.id} style={{ borderBottom: '1px solid var(--border-subtle)', opacity: isActive ? 1 : 0.5 }}>
+                            <td style={{ padding: '10px 12px', fontFamily: 'monospace', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
+                              #{item.id}
+                            </td>
 
-                          <td style={{ padding: '10px 12px', minWidth: '160px' }}>
-                            <strong style={{ color: 'var(--text-primary)' }}>
-                              {item.name || item.pincode || item.ward_name}
-                            </strong>
-                            {item.post_office && (
-                              <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>PO: {item.post_office}</div>
-                            )}
-                          </td>
+                            <td style={{ padding: '10px 12px', minWidth: '160px' }}>
+                              <strong style={{ color: 'var(--text-primary)' }}>
+                                {item.name || item.pincode || item.ward_name}
+                              </strong>
+                              {item.post_office && (
+                                <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>PO: {item.post_office}</div>
+                              )}
+                            </td>
 
-                          <td style={{ padding: '10px 12px', fontSize: '0.76rem', color: 'var(--text-secondary)', minWidth: '200px' }}>
-                            {item.division && <span>Division: {item.division} • </span>}
-                            {item.headquarters && <span>HQ: {item.headquarters} • </span>}
-                            {item.type && <span>Type: {item.type} • </span>}
-                            {item.commissionerate && <span>{item.commissionerate}</span>}
-                            {item.jl_number && <span>JL #{item.jl_number}</span>}
-                          </td>
+                            <td style={{ padding: '10px 12px', fontSize: '0.76rem', color: 'var(--text-secondary)', minWidth: '200px' }}>
+                              {item.division && <span>Division: {item.division} • </span>}
+                              {item.headquarters && <span>HQ: {item.headquarters} • </span>}
+                              {item.type && <span>Type: {item.type} • </span>}
+                              {item.commissionerate && <span>{item.commissionerate}</span>}
+                              {item.jl_number && <span>JL #{item.jl_number}</span>}
+                            </td>
 
-                          <td style={{ padding: '10px 12px', fontFamily: 'monospace', fontSize: '0.75rem', color: 'var(--accent-cyan)', whiteSpace: 'nowrap' }}>
-                            {item.lat || item.center_lat ? (
-                              `${(item.lat || item.center_lat).toFixed(4)}, ${(item.lng || item.center_lng).toFixed(4)}`
-                            ) : (
-                              'Parent Geocoded'
-                            )}
-                          </td>
+                            <td style={{ padding: '10px 12px', fontFamily: 'monospace', fontSize: '0.75rem', color: 'var(--accent-cyan)', whiteSpace: 'nowrap' }}>
+                              {item.lat || item.center_lat ? (
+                                `${(item.lat || item.center_lat).toFixed(4)}, ${(item.lng || item.center_lng).toFixed(4)}`
+                              ) : (
+                                'Parent Geocoded'
+                              )}
+                            </td>
 
-                          <td style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>
-                            {isActive ? (
-                              <span style={{ 
-                                background: 'rgba(16, 185, 129, 0.15)', 
-                                color: '#10b981', 
-                                padding: '2px 8px', 
-                                borderRadius: '4px', 
-                                fontSize: '0.72rem', 
-                                fontWeight: 700 
-                              }}>
-                                Active
-                              </span>
-                            ) : (
-                              <span style={{ 
-                                background: 'rgba(239, 68, 68, 0.15)', 
-                                color: '#ef4444', 
-                                padding: '2px 8px', 
-                                borderRadius: '4px', 
-                                fontSize: '0.72rem', 
-                                fontWeight: 700 
-                              }}>
-                                Deactivated
-                              </span>
-                            )}
-                          </td>
+                            <td style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>
+                              {isActive ? (
+                                <span style={{
+                                  background: 'rgba(16, 185, 129, 0.15)',
+                                  color: '#10b981',
+                                  padding: '2px 8px',
+                                  borderRadius: '4px',
+                                  fontSize: '0.72rem',
+                                  fontWeight: 700
+                                }}>
+                                  Active
+                                </span>
+                              ) : (
+                                <span style={{
+                                  background: 'rgba(239, 68, 68, 0.15)',
+                                  color: '#ef4444',
+                                  padding: '2px 8px',
+                                  borderRadius: '4px',
+                                  fontSize: '0.72rem',
+                                  fontWeight: 700
+                                }}>
+                                  Deactivated
+                                </span>
+                              )}
+                            </td>
 
-                          <td style={{ padding: '10px 12px', textAlign: 'right', whiteSpace: 'nowrap' }}>
-                            <div style={{ display: 'flex', gap: '6px', justifyContent: 'flex-end', flexWrap: 'nowrap' }}>
-                              <button 
-                                className="btn btn-secondary btn-sm"
-                                style={{ padding: '3px 8px', fontSize: '0.75rem', whiteSpace: 'nowrap' }}
-                                onClick={() => setEditLocationItem(item)}
-                              >
-                                <Edit3 size={13} /> Edit
-                              </button>
+                            <td style={{ padding: '10px 12px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                              <div style={{ display: 'flex', gap: '6px', justifyContent: 'flex-end', flexWrap: 'nowrap' }}>
+                                <button
+                                  className="btn btn-secondary btn-sm"
+                                  style={{ padding: '3px 8px', fontSize: '0.75rem', whiteSpace: 'nowrap' }}
+                                  onClick={() => setEditLocationItem(item)}
+                                >
+                                  <Edit3 size={13} /> Edit
+                                </button>
 
-                              <button 
-                                className={`btn btn-sm ${isActive ? 'btn-danger' : 'btn-secondary'}`}
-                                style={{ padding: '3px 8px', fontSize: '0.75rem', whiteSpace: 'nowrap' }}
-                                onClick={() => handleToggleActive(item)}
-                                title={isActive ? 'Soft-Deactivate Entity' : 'Reactivate Entity'}
-                              >
-                                {isActive ? 'Deactivate' : 'Reactivate'}
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </>
-          )}
+                                <button
+                                  className={`btn btn-sm ${isActive ? 'btn-danger' : 'btn-secondary'}`}
+                                  style={{ padding: '3px 8px', fontSize: '0.75rem', whiteSpace: 'nowrap' }}
+                                  onClick={() => handleToggleActive(item)}
+                                  title={isActive ? 'Soft-Deactivate Entity' : 'Reactivate Entity'}
+                                >
+                                  {isActive ? 'Deactivate' : 'Reactivate'}
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
           </div>
         )}
+
+        {/* TAB 4: CITIZENS DIRECTORY & USER MANAGEMENT */}
+        {activeTab === 'citizens' && (() => {
+          const filteredCitizens = citizens.filter(u => {
+            if (!citizenSearch.trim()) return true;
+            const q = citizenSearch.toLowerCase().trim();
+            return (
+              String(u.id || '') === q ||
+              (u.name || '').toLowerCase().includes(q) ||
+              (u.email || '').toLowerCase().includes(q) ||
+              (u.phone || '').toLowerCase().includes(q) ||
+              (u.ward || '').toLowerCase().includes(q)
+            );
+          });
+          const activeSubmitters = citizens.filter(u => u.total_complaints > 0).length;
+          const totalCitizenCases = citizens.reduce((sum, u) => sum + (u.total_complaints || 0), 0);
+          const totalCitizenResolved = citizens.reduce((sum, u) => sum + (u.resolved_complaints || 0), 0);
+
+          return (
+            <div className="glass-card" style={{ padding: 'clamp(14px, 3vw, 24px)', marginBottom: '35px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '14px', marginBottom: '18px' }}>
+                <div>
+                  <h2 style={{ fontSize: '1.25rem', color: 'var(--text-primary)', margin: 0 }}>
+                    Registered Citizens Directory &amp; Account Management
+                  </h2>
+                  <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+                    Inspect complete citizen profiles, filed grievance history, and remove user accounts ({filteredCitizens.length} of {citizens.length} citizens)
+                  </div>
+                </div>
+
+                <div className="admin-citizens-toolbar" style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                  <div style={{ position: 'relative', minWidth: 'min(100%, 240px)', flex: '1 1 220px', height: '36px' }}>
+                    <Search size={14} style={{ position: 'absolute', left: '11px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', pointerEvents: 'none' }} />
+                    <input
+                      type="text"
+                      className="form-input"
+                      placeholder="Search name, email, phone, ward..."
+                      value={citizenSearch}
+                      onChange={(e) => setCitizenSearch(e.target.value)}
+                      style={{ paddingLeft: '32px', fontSize: '0.8rem', height: '36px', width: '100%' }}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={fetchCitizens}
+                    title="Refresh Citizens List"
+                    style={{ height: '36px' }}
+                  >
+                    <RotateCw size={14} /> Refresh
+                  </button>
+                </div>
+              </div>
+
+              {/* Quick KPI Strip */}
+              <div className="kpi-grid-4" style={{ marginBottom: '20px' }}>
+                <div className="glass-card" style={{ padding: '14px 16px', borderLeft: '4px solid var(--accent-primary)' }}>
+                  <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>Total Registered Citizens</div>
+                  <div style={{ fontSize: '1.5rem', fontWeight: 800, color: 'var(--text-primary)', marginTop: '2px' }}>{citizens.length}</div>
+                </div>
+                <div className="glass-card" style={{ padding: '14px 16px', borderLeft: '4px solid #0284c7' }}>
+                  <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>Active Complainants</div>
+                  <div style={{ fontSize: '1.5rem', fontWeight: 800, color: '#0284c7', marginTop: '2px' }}>{activeSubmitters}</div>
+                </div>
+                <div className="glass-card" style={{ padding: '14px 16px', borderLeft: '4px solid #f59e0b' }}>
+                  <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>Total Citizen Cases</div>
+                  <div style={{ fontSize: '1.5rem', fontWeight: 800, color: '#d97706', marginTop: '2px' }}>{totalCitizenCases}</div>
+                </div>
+                <div className="glass-card" style={{ padding: '14px 16px', borderLeft: '4px solid #10b981' }}>
+                  <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>Cases Resolved</div>
+                  <div style={{ fontSize: '1.5rem', fontWeight: 800, color: '#10b981', marginTop: '2px' }}>{totalCitizenResolved}</div>
+                </div>
+              </div>
+
+              {citizensLoading ? (
+                <div style={{ textAlign: 'center', padding: '32px', color: 'var(--text-muted)' }}>
+                  Loading registered citizen accounts...
+                </div>
+              ) : filteredCitizens.length === 0 ? (
+                <div style={{ textAlign: 'center', padding: '32px', color: 'var(--text-muted)' }}>
+                  No citizen accounts match your search.
+                </div>
+              ) : (
+                <>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', marginBottom: '8px' }}>
+                    <span style={{ fontSize: '0.72rem', color: 'var(--accent-cyan)', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                      ↔ Scroll horizontally to view all columns
+                    </span>
+                  </div>
+                  <div className="table-responsive" style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch', width: '100%' }}>
+                    <table style={{ minWidth: '860px', width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.84rem' }}>
+                      <thead>
+                        <tr style={{ borderBottom: '1px solid var(--border-subtle)', color: 'var(--text-secondary)' }}>
+                          <th style={{ padding: '11px 12px', whiteSpace: 'nowrap' }}>Citizen</th>
+                          <th style={{ padding: '11px 12px', whiteSpace: 'nowrap' }}>Contact Info</th>
+                          <th style={{ padding: '11px 12px', whiteSpace: 'nowrap' }}>Ward / Jurisdiction</th>
+                          <th style={{ padding: '11px 12px', whiteSpace: 'nowrap' }}>Joined</th>
+                          <th style={{ padding: '11px 12px', whiteSpace: 'nowrap' }}>Cases Summary</th>
+                          <th style={{ padding: '11px 12px', textAlign: 'right', whiteSpace: 'nowrap' }}>Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {filteredCitizens.map(u => (
+                          <tr key={u.id} style={{ borderBottom: '1px solid var(--border-subtle)' }}>
+                            <td style={{ padding: '12px', minWidth: '170px' }}>
+                              <div style={{ fontWeight: 700, color: 'var(--text-primary)' }}>{u.name}</div>
+                              <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontFamily: 'monospace' }}>
+                                User ID: #{u.id}
+                              </div>
+                            </td>
+                            <td style={{ padding: '12px', minWidth: '210px', fontSize: '0.8rem' }}>
+                              <div style={{ color: 'var(--text-primary)', fontWeight: 500 }}>{u.email || '—'}</div>
+                              <div style={{ color: 'var(--text-muted)', fontSize: '0.75rem' }}>
+                                {u.phone ? `📞 ${u.phone}` : 'No phone recorded'}
+                              </div>
+                            </td>
+                            <td style={{ padding: '12px', whiteSpace: 'nowrap', color: 'var(--text-secondary)' }}>
+                              {u.ward || 'Not specified'}
+                            </td>
+                            <td style={{ padding: '12px', whiteSpace: 'nowrap', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                              {u.created_at ? new Date(u.created_at).toLocaleDateString() : '—'}
+                            </td>
+                            <td style={{ padding: '12px', minWidth: '210px' }}>
+                              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
+                                <span style={{ padding: '2px 8px', borderRadius: '999px', fontSize: '0.72rem', fontWeight: 700, background: 'rgba(37, 99, 235, 0.12)', color: 'var(--accent-primary)' }}>
+                                  {u.total_complaints} Total
+                                </span>
+                                {u.active_complaints > 0 && (
+                                  <span style={{ padding: '2px 8px', borderRadius: '999px', fontSize: '0.72rem', fontWeight: 700, background: 'rgba(245, 158, 11, 0.14)', color: '#d97706' }}>
+                                    {u.active_complaints} Active
+                                  </span>
+                                )}
+                                {u.resolved_complaints > 0 && (
+                                  <span style={{ padding: '2px 8px', borderRadius: '999px', fontSize: '0.72rem', fontWeight: 700, background: 'rgba(16, 185, 129, 0.14)', color: '#10b981' }}>
+                                    {u.resolved_complaints} Resolved
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+                            <td style={{ padding: '12px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                              <div style={{ display: 'flex', gap: '6px', justifyContent: 'flex-end', flexWrap: 'nowrap' }}>
+                                <button
+                                  type="button"
+                                  className="btn btn-primary btn-sm"
+                                  style={{ padding: '5px 10px', fontSize: '0.76rem', whiteSpace: 'nowrap' }}
+                                  onClick={() => setSelectedCitizen(u)}
+                                  title="Inspect full citizen details and filed complaints"
+                                >
+                                  <Eye size={13} /> Details
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-secondary btn-sm"
+                                  style={{
+                                    padding: '5px 10px',
+                                    fontSize: '0.76rem',
+                                    color: '#ef4444',
+                                    borderColor: 'rgba(239, 68, 68, 0.35)',
+                                    background: 'rgba(239, 68, 68, 0.08)',
+                                    whiteSpace: 'nowrap'
+                                  }}
+                                  onClick={() => {
+                                    setDeleteUserError(null);
+                                    setDeleteTargetUser(u);
+                                  }}
+                                  title="Delete User Account"
+                                >
+                                  <Trash2 size={13} /> Delete
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
+            </div>
+          );
+        })()}
 
         {/* Modal 1: Add New Location Entity */}
         <Modal
@@ -1168,7 +1398,7 @@ export default function AdminDashboard({ setCurrentRoute, setSelectedComplaintId
           <form onSubmit={handleAddLocationSubmit}>
             <div className="form-group">
               <label className="form-label">Entity Name / Identifier:</label>
-              <input 
+              <input
                 type="text"
                 className="form-input"
                 required
@@ -1182,7 +1412,7 @@ export default function AdminDashboard({ setCurrentRoute, setSelectedComplaintId
               <>
                 <div className="form-group">
                   <label className="form-label">Administrative Division:</label>
-                  <select 
+                  <select
                     className="form-select"
                     value={newLocationForm.division}
                     onChange={(e) => setNewLocationForm({ ...newLocationForm, division: e.target.value })}
@@ -1194,7 +1424,7 @@ export default function AdminDashboard({ setCurrentRoute, setSelectedComplaintId
                 </div>
                 <div className="form-group">
                   <label className="form-label">District Headquarters:</label>
-                  <input 
+                  <input
                     type="text"
                     className="form-input"
                     value={newLocationForm.headquarters}
@@ -1208,7 +1438,7 @@ export default function AdminDashboard({ setCurrentRoute, setSelectedComplaintId
             {registryType === 'ulb' && (
               <div className="form-group">
                 <label className="form-label">ULB Type:</label>
-                <select 
+                <select
                   className="form-select"
                   value={newLocationForm.type}
                   onChange={(e) => setNewLocationForm({ ...newLocationForm, type: e.target.value })}
@@ -1223,7 +1453,7 @@ export default function AdminDashboard({ setCurrentRoute, setSelectedComplaintId
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
               <div className="form-group">
                 <label className="form-label">Centroid Latitude:</label>
-                <input 
+                <input
                   type="number"
                   step="0.0001"
                   className="form-input"
@@ -1233,7 +1463,7 @@ export default function AdminDashboard({ setCurrentRoute, setSelectedComplaintId
               </div>
               <div className="form-group">
                 <label className="form-label">Centroid Longitude:</label>
-                <input 
+                <input
                   type="number"
                   step="0.0001"
                   className="form-input"
@@ -1259,7 +1489,7 @@ export default function AdminDashboard({ setCurrentRoute, setSelectedComplaintId
             <form onSubmit={handleEditLocationSubmit}>
               <div className="form-group">
                 <label className="form-label">Name / Title:</label>
-                <input 
+                <input
                   type="text"
                   className="form-input"
                   value={editLocationItem.name || editLocationItem.ward_name || ''}
@@ -1271,7 +1501,7 @@ export default function AdminDashboard({ setCurrentRoute, setSelectedComplaintId
               {editLocationItem.headquarters !== undefined && (
                 <div className="form-group">
                   <label className="form-label">Headquarters:</label>
-                  <input 
+                  <input
                     type="text"
                     className="form-input"
                     value={editLocationItem.headquarters || ''}
@@ -1283,7 +1513,7 @@ export default function AdminDashboard({ setCurrentRoute, setSelectedComplaintId
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
                 <div className="form-group">
                   <label className="form-label">Latitude:</label>
-                  <input 
+                  <input
                     type="number"
                     step="0.0001"
                     className="form-input"
@@ -1293,7 +1523,7 @@ export default function AdminDashboard({ setCurrentRoute, setSelectedComplaintId
                 </div>
                 <div className="form-group">
                   <label className="form-label">Longitude:</label>
-                  <input 
+                  <input
                     type="number"
                     step="0.0001"
                     className="form-input"
@@ -1311,7 +1541,7 @@ export default function AdminDashboard({ setCurrentRoute, setSelectedComplaintId
         </Modal>
 
         {/* Modal 3: Department Override Modal */}
-        <Modal 
+        <Modal
           isOpen={!!overrideComplaint}
           onClose={() => setOverrideComplaint(null)}
           title={`Override Department #${overrideComplaint?.tracking_id}`}
@@ -1324,9 +1554,9 @@ export default function AdminDashboard({ setCurrentRoute, setSelectedComplaintId
 
             <div className="form-group">
               <label className="form-label">Select New Department:</label>
-              <select 
-                className="form-select" 
-                value={overrideDeptId} 
+              <select
+                className="form-select"
+                value={overrideDeptId}
                 onChange={(e) => setOverrideDeptId(e.target.value)}
                 required
               >
@@ -1339,8 +1569,8 @@ export default function AdminDashboard({ setCurrentRoute, setSelectedComplaintId
 
             <div className="form-group">
               <label className="form-label">Override Justification / Reason:</label>
-              <textarea 
-                className="form-textarea" 
+              <textarea
+                className="form-textarea"
                 rows={3}
                 placeholder="Explain why this complaint was re-routed..."
                 value={overrideReason}
@@ -1355,7 +1585,7 @@ export default function AdminDashboard({ setCurrentRoute, setSelectedComplaintId
         </Modal>
 
         {/* Modal 4: Officer Assignment Modal */}
-        <Modal 
+        <Modal
           isOpen={!!assignComplaint}
           onClose={() => setAssignComplaint(null)}
           title={`Assign Field Officer #${assignComplaint?.tracking_id}`}
@@ -1363,9 +1593,9 @@ export default function AdminDashboard({ setCurrentRoute, setSelectedComplaintId
           <form onSubmit={handleAssignOfficerSubmit}>
             <div className="form-group">
               <label className="form-label">Select Field Officer:</label>
-              <select 
-                className="form-select" 
-                value={assignOfficerId} 
+              <select
+                className="form-select"
+                value={assignOfficerId}
                 onChange={(e) => setAssignOfficerId(e.target.value)}
                 required
               >
@@ -1385,7 +1615,7 @@ export default function AdminDashboard({ setCurrentRoute, setSelectedComplaintId
         </Modal>
 
         {/* Modal 5: AI Executive Administration Briefing Modal */}
-        <Modal 
+        <Modal
           isOpen={isSummaryOpen}
           onClose={() => setIsSummaryOpen(false)}
           title="🏛️ AI Executive Administration Briefing"
@@ -1401,7 +1631,7 @@ export default function AdminDashboard({ setCurrentRoute, setSelectedComplaintId
               </p>
             </div>
           ) : summaryData ? (
-            <div style={{ maxHeight: '75vh', overflowY: 'auto', paddingRight: '4px' }}>
+            <div>
               {/* Header Meta */}
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '20px', paddingBottom: '12px', borderBottom: '1px solid var(--border-subtle)', flexWrap: 'wrap', gap: '10px' }}>
                 <div>
@@ -1420,7 +1650,7 @@ export default function AdminDashboard({ setCurrentRoute, setSelectedComplaintId
                     const url = URL.createObjectURL(blob);
                     const a = document.createElement('a');
                     a.href = url;
-                    a.download = `CivicPulse-Executive-Briefing-${new Date().toISOString().slice(0,10)}.md`;
+                    a.download = `CivicPulse-Executive-Briefing-${new Date().toISOString().slice(0, 10)}.md`;
                     a.click();
                   }}
                   style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
@@ -1470,11 +1700,11 @@ export default function AdminDashboard({ setCurrentRoute, setSelectedComplaintId
                 </h4>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                   {summaryData.key_findings.map((item, idx) => (
-                    <div 
-                      key={idx} 
-                      style={{ 
-                        display: 'flex', 
-                        alignItems: 'flex-start', 
+                    <div
+                      key={idx}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'flex-start',
                         gap: '10px',
                         background: 'rgba(59, 130, 246, 0.05)',
                         borderLeft: '3px solid var(--accent-primary)',
@@ -1498,11 +1728,11 @@ export default function AdminDashboard({ setCurrentRoute, setSelectedComplaintId
                 </h4>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                   {summaryData.strategic_recommendations.map((item, idx) => (
-                    <div 
-                      key={idx} 
-                      style={{ 
-                        display: 'flex', 
-                        alignItems: 'flex-start', 
+                    <div
+                      key={idx}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'flex-start',
                         gap: '10px',
                         background: 'rgba(16, 185, 129, 0.06)',
                         borderLeft: '3px solid #10b981',
@@ -1538,9 +1768,9 @@ export default function AdminDashboard({ setCurrentRoute, setSelectedComplaintId
         </Modal>
 
         {/* Override Priority Modal */}
-        <Modal 
-          isOpen={!!overridePriorityComplaint} 
-          onClose={() => setOverridePriorityComplaint(null)} 
+        <Modal
+          isOpen={!!overridePriorityComplaint}
+          onClose={() => setOverridePriorityComplaint(null)}
           title={`Override Priority: #${overridePriorityComplaint?.tracking_id}`}
         >
           <form onSubmit={handleOverridePrioritySubmit}>
@@ -1560,9 +1790,9 @@ export default function AdminDashboard({ setCurrentRoute, setSelectedComplaintId
 
             <div className="form-group">
               <label className="form-label">Select New Official Priority:</label>
-              <select 
-                className="form-select" 
-                value={newPriority} 
+              <select
+                className="form-select"
+                value={newPriority}
                 onChange={(e) => setNewPriority(e.target.value)}
               >
                 <option value="CRITICAL">CRITICAL (24-Hour SLA Escalation)</option>
@@ -1574,8 +1804,8 @@ export default function AdminDashboard({ setCurrentRoute, setSelectedComplaintId
 
             <div className="form-group">
               <label className="form-label">Audit Log Reason for Priority Override:</label>
-              <textarea 
-                className="form-textarea" 
+              <textarea
+                className="form-textarea"
                 required
                 placeholder="e.g. Visual AI identified severe hazard proximity to school zone, or manual inspection shows resolved status..."
                 value={priorityOverrideReason}
@@ -1583,9 +1813,9 @@ export default function AdminDashboard({ setCurrentRoute, setSelectedComplaintId
               />
             </div>
 
-            <button 
-              type="submit" 
-              className="btn btn-warning btn-lg" 
+            <button
+              type="submit"
+              className="btn btn-warning btn-lg"
               style={{ width: '100%', marginTop: '10px' }}
               disabled={prioritySubmitting}
             >
@@ -1595,9 +1825,9 @@ export default function AdminDashboard({ setCurrentRoute, setSelectedComplaintId
         </Modal>
 
         {/* Inspect AI Visual Evidence Modal */}
-        <Modal 
-          isOpen={!!inspectEvidenceComplaint} 
-          onClose={() => setInspectEvidenceComplaint(null)} 
+        <Modal
+          isOpen={!!inspectEvidenceComplaint}
+          onClose={() => setInspectEvidenceComplaint(null)}
           title={`AI Visual Evidence Inspection — #${inspectEvidenceComplaint?.tracking_id}`}
         >
           {inspectEvidenceComplaint && (
@@ -1625,7 +1855,7 @@ export default function AdminDashboard({ setCurrentRoute, setSelectedComplaintId
               </div>
 
               {/* AI Image Analysis Component */}
-              <AIImageAnalysisCard 
+              <AIImageAnalysisCard
                 analysis={inspectEvidenceComplaint.visual_analyses?.[0] || inspectEvidenceComplaint.evidence?.[0]?.visual_analysis || {
                   image_quality: 'GOOD',
                   detected_issue: inspectEvidenceComplaint.category,
@@ -1775,6 +2005,215 @@ export default function AdminDashboard({ setCurrentRoute, setSelectedComplaintId
                 >
                   <Trash2 size={14} />
                   {deleteSubmitting ? 'Deleting...' : 'Delete Permanently'}
+                </button>
+              </div>
+            </div>
+          )}
+        </Modal>
+
+        {/* Modal 8: Citizen Full Profile & Grievance History Modal */}
+        <Modal
+          isOpen={!!selectedCitizen}
+          onClose={() => setSelectedCitizen(null)}
+          title={`Citizen Profile: ${selectedCitizen?.name || ''}`}
+          maxWidth="680px"
+        >
+          {selectedCitizen && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+              <div style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))',
+                gap: '10px',
+                padding: '14px',
+                borderRadius: '10px',
+                background: 'var(--bg-surface-elevated)',
+                border: '1px solid var(--border-subtle)',
+                fontSize: '0.82rem'
+              }}>
+                <div><span style={{ color: 'var(--text-muted)' }}>User ID:</span> <strong>#{selectedCitizen.id}</strong></div>
+                <div><span style={{ color: 'var(--text-muted)' }}>Role:</span> <strong style={{ textTransform: 'capitalize' }}>{selectedCitizen.role}</strong></div>
+                <div><span style={{ color: 'var(--text-muted)' }}>Email:</span> <strong>{selectedCitizen.email || '—'}</strong></div>
+                <div><span style={{ color: 'var(--text-muted)' }}>Phone:</span> <strong>{selectedCitizen.phone || '—'}</strong></div>
+                <div><span style={{ color: 'var(--text-muted)' }}>Ward / Area:</span> <strong>{selectedCitizen.ward || 'Not specified'}</strong></div>
+                <div><span style={{ color: 'var(--text-muted)' }}>Joined:</span> <strong>{selectedCitizen.created_at ? new Date(selectedCitizen.created_at).toLocaleString() : '—'}</strong></div>
+              </div>
+
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', fontSize: '0.78rem' }}>
+                <span style={{ padding: '4px 10px', borderRadius: '6px', background: 'rgba(37, 99, 235, 0.12)', color: 'var(--accent-primary)', fontWeight: 700 }}>
+                  Total Filed: {selectedCitizen.total_complaints}
+                </span>
+                <span style={{ padding: '4px 10px', borderRadius: '6px', background: 'rgba(245, 158, 11, 0.12)', color: '#d97706', fontWeight: 700 }}>
+                  Active: {selectedCitizen.active_complaints}
+                </span>
+                <span style={{ padding: '4px 10px', borderRadius: '6px', background: 'rgba(16, 185, 129, 0.12)', color: '#10b981', fontWeight: 700 }}>
+                  Resolved: {selectedCitizen.resolved_complaints}
+                </span>
+                <span style={{ padding: '4px 10px', borderRadius: '6px', background: 'rgba(239, 68, 68, 0.12)', color: '#ef4444', fontWeight: 700 }}>
+                  Critical: {selectedCitizen.critical_complaints}
+                </span>
+                <span style={{ padding: '4px 10px', borderRadius: '6px', background: 'rgba(139, 92, 246, 0.12)', color: 'var(--accent-purple, #7c3aed)', fontWeight: 700 }}>
+                  Feedback Given: {selectedCitizen.feedback_count}
+                </span>
+              </div>
+
+              <div>
+                <h4 style={{ fontSize: '0.92rem', color: 'var(--text-primary)', marginBottom: '8px' }}>
+                  Filed Complaints ({selectedCitizen.complaints?.length || 0})
+                </h4>
+                {selectedCitizen.complaints && selectedCitizen.complaints.length > 0 ? (
+                  <div style={{ maxHeight: '260px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                    {selectedCitizen.complaints.map(c => (
+                      <div
+                        key={c.id}
+                        style={{
+                          padding: '10px 12px',
+                          borderRadius: '8px',
+                          border: '1px solid var(--border-subtle)',
+                          background: 'var(--bg-surface)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: '10px',
+                          flexWrap: 'wrap'
+                        }}
+                      >
+                        <div style={{ minWidth: 0, flex: '1 1 200px' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '3px' }}>
+                            <span style={{ fontFamily: 'monospace', fontSize: '0.76rem', fontWeight: 700, color: 'var(--accent-primary)' }}>
+                              #{c.tracking_id}
+                            </span>
+                            <span className={`badge ${getPriorityBadgeClass(c.priority)}`} style={{ fontSize: '0.68rem' }}>
+                              {c.priority}
+                            </span>
+                            <span style={{ fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-muted)' }}>
+                              {c.status}
+                            </span>
+                          </div>
+                          <div style={{ fontSize: '0.84rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+                            {c.title}
+                          </div>
+                          <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                            {c.category} {c.district ? `• ${c.district}` : ''}
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          style={{ fontSize: '0.75rem', whiteSpace: 'nowrap' }}
+                          onClick={() => {
+                            setSelectedCitizen(null);
+                            setSelectedComplaintId(c.id);
+                            setCurrentRoute('complaint-details');
+                          }}
+                        >
+                          <Eye size={13} /> Open Case
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div style={{ padding: '14px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.82rem', background: 'var(--bg-surface-elevated)', borderRadius: '8px' }}>
+                    This citizen has not filed any complaints yet.
+                  </div>
+                )}
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', paddingTop: '8px', borderTop: '1px solid var(--border-subtle)' }}>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  style={{
+                    background: 'rgba(239, 68, 68, 0.1)',
+                    color: '#ef4444',
+                    border: '1px solid rgba(239, 68, 68, 0.4)',
+                    fontWeight: 700,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px'
+                  }}
+                  onClick={() => {
+                    setDeleteUserError(null);
+                    setDeleteTargetUser(selectedCitizen);
+                  }}
+                >
+                  <Trash2 size={14} /> Delete User Account
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => setSelectedCitizen(null)}
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          )}
+        </Modal>
+
+        {/* Modal 9: Delete User Confirmation Modal */}
+        <Modal
+          isOpen={!!deleteTargetUser}
+          onClose={() => {
+            if (!deleteUserSubmitting) {
+              setDeleteTargetUser(null);
+              setDeleteUserError(null);
+            }
+          }}
+          title={`Delete Citizen Account: ${deleteTargetUser?.name || ''}`}
+        >
+          {deleteTargetUser && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+              <div style={{
+                padding: '12px 14px',
+                borderRadius: '8px',
+                background: 'rgba(239, 68, 68, 0.09)',
+                border: '1px solid rgba(239, 68, 68, 0.3)',
+                color: 'var(--text-primary)',
+                fontSize: '0.86rem',
+                lineHeight: 1.5
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#ef4444', fontWeight: 700, marginBottom: '6px' }}>
+                  <AlertTriangle size={16} /> Permanent Account Deletion
+                </div>
+                Deleting <strong>{deleteTargetUser.name}</strong> ({deleteTargetUser.email || `User #${deleteTargetUser.id}`}) will permanently remove their user account, <strong>{deleteTargetUser.total_complaints || 0}</strong> filed complaint(s), uploaded evidence, notifications, and feedback. This action cannot be undone.
+              </div>
+
+              {deleteUserError && (
+                <div style={{ color: '#ef4444', fontSize: '0.82rem', fontWeight: 600 }}>
+                  {deleteUserError}
+                </div>
+              )}
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '4px' }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  disabled={deleteUserSubmitting}
+                  onClick={() => {
+                    setDeleteTargetUser(null);
+                    setDeleteUserError(null);
+                  }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={deleteUserSubmitting}
+                  onClick={handleDeleteUserSubmit}
+                  style={{
+                    background: '#ef4444',
+                    color: '#ffffff',
+                    border: '1px solid #dc2626',
+                    fontWeight: 700,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px'
+                  }}
+                >
+                  <Trash2 size={14} />
+                  {deleteUserSubmitting ? 'Deleting...' : 'Delete User Permanently'}
                 </button>
               </div>
             </div>

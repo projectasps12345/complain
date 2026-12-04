@@ -39,7 +39,7 @@ export default function Modal({ isOpen, onClose, title, children, maxWidth = '60
           }}
         >
           <motion.div 
-            className="apple-surface"
+            className="apple-surface modal-sheet-responsive"
             onClick={(e) => e.stopPropagation()}
             initial={{ scale: 0.95, opacity: 0, y: 12 }}
             animate={{ scale: 1, opacity: 1, y: 0 }}
@@ -49,23 +49,23 @@ export default function Modal({ isOpen, onClose, title, children, maxWidth = '60
               width: '100%',
               maxWidth: maxWidth,
               maxHeight: 'min(92vh, 92dvh)',
+              overflowX: 'hidden',
               overflowY: 'auto',
               WebkitOverflowScrolling: 'touch',
               borderRadius: 'var(--radius-xl, 18px)',
-              boxShadow: '0 24px 60px -12px rgba(0, 0, 0, 0.5), 0 0 1px 1px rgba(255, 255, 255, 0.08)',
-              position: 'relative',
-              overflow: 'hidden'
+              position: 'relative'
             }}
           >
-            <div style={{
+            <div className="modal-sticky-header" style={{
               padding: 'clamp(12px, 3vw, 18px) clamp(14px, 4vw, 24px)',
               borderBottom: '1px solid var(--border-subtle)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
               gap: '10px',
-              position: 'relative',
-              zIndex: 1
+              position: 'sticky',
+              top: 0,
+              zIndex: 10
             }}>
               <h3 style={{ 
                 fontSize: 'clamp(1rem, 2.5vw, 1.2rem)', 

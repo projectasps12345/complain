@@ -16,7 +16,6 @@ import ComplaintDetails from './pages/citizen/ComplaintDetails';
 import OfficerDashboard from './pages/officer/OfficerDashboard';
 import AdminDashboard from './pages/admin/AdminDashboard';
 import HeatmapPage from './pages/admin/HeatmapPage';
-import MLInspector from './pages/admin/MLInspector';
 import DepartmentsPage from './pages/DepartmentsPage';
 
 import AppShell from './components/layout/AppShell';
@@ -29,7 +28,7 @@ function getInitialRoute() {
     const r = hash || path;
     if (r === 'auth' || r === 'login' || r === 'signin') return 'login';
     if (r === 'register' || r === 'signup') return 'register';
-    if (['citizen-dashboard', 'new-complaint', 'complaint-details', 'officer-dashboard', 'admin-dashboard', 'gis-heatmap', 'ml-inspector', 'departments'].includes(r)) {
+    if (['citizen-dashboard', 'new-complaint', 'complaint-details', 'officer-dashboard', 'admin-dashboard', 'gis-heatmap', 'departments'].includes(r)) {
       return r;
     }
   } catch (e) {}
@@ -211,11 +210,6 @@ function AppContent() {
             setSelectedComplaintId={setSelectedComplaintId} 
           />
         );
-      case 'ml-inspector':
-        if (!user || user.role !== 'admin') {
-          return <Home setCurrentRoute={handleSetRoute} setSelectedComplaintId={setSelectedComplaintId} />;
-        }
-        return <MLInspector setCurrentRoute={handleSetRoute} />;
       case 'departments':
         return <DepartmentsPage setCurrentRoute={handleSetRoute} />;
       default:

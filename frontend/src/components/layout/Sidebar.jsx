@@ -8,7 +8,6 @@ import {
   Building2, 
   MapPin, 
   Flame, 
-  BrainCircuit, 
   Briefcase, 
   ChevronLeft, 
   ChevronRight,
@@ -52,8 +51,7 @@ export default function Sidebar({
       items.push(
         { id: 'admin-dashboard', label: 'Admin Command', icon: LayoutDashboard },
         { id: 'new-complaint', label: 'Report Issue', icon: FilePlus2 },
-        { id: 'gis-heatmap', label: 'GIS Heatmap', icon: Flame },
-        { id: 'ml-inspector', label: 'ML Microservice', icon: BrainCircuit, badge: '4 Models' }
+        { id: 'gis-heatmap', label: 'GIS Heatmap', icon: Flame }
       );
     }
 

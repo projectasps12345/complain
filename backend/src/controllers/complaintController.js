@@ -292,10 +292,10 @@ class ComplaintController {
 
       const mlPromise = clientMlPreview
         ? Promise.resolve({
-            ...clientMlPreview,
-            duplicate_detection: mlClient.checkLocalDuplicatesOnly(mlInputPayload),
-            resolution_prediction: clientMlPreview.resolution_prediction || { estimated_days: 3.0 }
-          })
+          ...clientMlPreview,
+          duplicate_detection: mlClient.checkLocalDuplicatesOnly(mlInputPayload),
+          resolution_prediction: clientMlPreview.resolution_prediction || { estimated_days: 3.0 }
+        })
         : mlClient.predictAll(mlInputPayload);
 
       const uploadTagCategory = (manualCategory && manualCategory !== 'AI Auto Detect' && manualCategory !== 'Auto-Detect with AI')
@@ -320,16 +320,16 @@ class ComplaintController {
 
       const visionPromise = (!clientAnalysis && firstImageBufferBase64)
         ? mlClient.analyzeVisualEvidence({
-            imageBase64: firstImageBufferBase64,
-            imageUrl: null,
-            textCategory: uploadTagCategory,
-            textSubcategory: manualSubcategory || 'General Issue',
-            description: description.trim(),
-            title: title || ''
-          }).catch((visErr) => {
-            console.warn('Initial visual analysis failed:', visErr.message);
-            return null;
-          })
+          imageBase64: firstImageBufferBase64,
+          imageUrl: null,
+          textCategory: uploadTagCategory,
+          textSubcategory: manualSubcategory || 'General Issue',
+          description: description.trim(),
+          title: title || ''
+        }).catch((visErr) => {
+          console.warn('Initial visual analysis failed:', visErr.message);
+          return null;
+        })
         : Promise.resolve(null);
 
       const [mlRes, rawUploadResults, prefetchedVision] = await Promise.all([mlPromise, uploadPromise, visionPromise]);
@@ -501,197 +501,197 @@ class ComplaintController {
       const createdComplaint = db.runInBatch(() => {
         // Insert Complaint with full normalized location hierarchy & multimodal priorities
         const insertInfo = db.insertComplaint({
-        tracking_id: trackingId,
-        citizen_id: citizenId,
-        title: complaintTitle,
-        description: description.trim(),
-        category: finalCategory,
-        subcategory: finalSubcategory,
-        priority: finalPriority,
-        text_priority: predictedPriority,
-        visual_priority: visualSeverityLevel || predictedPriority,
-        final_priority: finalPriority,
-        status: officerId ? 'Assigned' : 'Verified',
-        department_id: departmentId,
-        officer_id: officerId,
-        latitude: lat,
-        longitude: lng,
-        userEnteredAddress: req.body.userEnteredAddress || req.body.user_entered_address || address || '',
-        address: address || `${locationLabel}, ${district || 'North 24 Parganas'}`,
-        // Normalized location fields:
-        state: state || 'West Bengal',
-        district_id: district_id ? Number(district_id) : null,
-        district: district || 'North 24 Parganas',
-        subdivision_id: subdivision_id ? Number(subdivision_id) : null,
-        subdivision: subdivision || '',
-        administrative_type: administrative_type || 'Urban',
-        ulb_id: ulb_id ? Number(ulb_id) : null,
-        ulb_type: ulb_type || null,
-        municipality: municipality || '',
-        ward_id: ward_id ? Number(ward_id) : null,
-        ward: ward || '',
-        block_id: block_id ? Number(block_id) : null,
-        block: block || '',
-        gram_panchayat_id: gram_panchayat_id ? Number(gram_panchayat_id) : null,
-        gram_panchayat: gram_panchayat || '',
-        village_id: village_id ? Number(village_id) : null,
-        village: village || '',
-        mouza: mouza || '',
-        police_station_id: police_station_id ? Number(police_station_id) : null,
-        police_station: police_station || jurisdiction_police_station || nearest_police_station || '',
-        nearest_police_station: nearest_police_station || null,
-        nearest_police_station_distance: nearest_police_station_distance !== undefined ? nearest_police_station_distance : null,
-        jurisdiction_police_station: jurisdiction_police_station || null,
-        jurisdiction_verified: Boolean(jurisdiction_verified),
-        location_source: location_source || (req.user?.role === 'officer' ? 'Field Officer On-Site Inspection' : 'Citizen GPS & CivicPulse GIS Engine'),
-        verification_status: verification_status || (req.user?.role === 'officer' ? 'OFFICER_VERIFIED' : 'PARTIALLY_VERIFIED'),
-        sources: sources || {},
-        locality: locality || '',
-        landmark: landmark || '',
-        postal_code: postal_code || '',
-        location_type: location_type || 'Residential',
-        affected_count: Number(affected_count) || 50,
-        image_url: primaryImageUrl,
-        image_verification_report: imageVerificationReport,
-        impact_score: mlRes.impact_assessment?.score || mlRes.summary?.impact_score || 50,
-        impact_label: mlRes.impact_assessment?.label || mlRes.summary?.impact_label || 'Moderate Public Impact',
-        root_causes: mlRes.root_cause_analysis?.possible_causes || [],
-        recommended_actions: mlRes.root_cause_analysis?.recommended_actions || [],
-        upvote_count: 0,
-        upvoter_ids: [],
-        is_duplicate: isDup,
-        duplicate_of_id: dupMatchId ? Number(dupMatchId) : null,
-        duplicate_similarity: dupSim,
-        ml_confidence: mlConfidence,
-        ml_predicted_category: predictedCategory,
-        ml_predicted_priority: finalPriority,
-        predicted_category: predictedCategory,
-        predicted_subcategory: predictedSubcategory,
-        primary_department: predictedCategory,
-        secondary_departments: secondaryDepartments,
-        requires_human_review: requiresHumanReview,
-        incident_type: incidentType,
-        cause_known: causeKnown,
-        classification_reason: resolvedReason,
-        original_predicted_department: predictedCategory,
-        final_department: finalCategory,
-        original_citizen_input: req.body.original_citizen_input || req.body.originalCitizenInput || description.trim(),
-        structured_incident: req.body.structured_incident ? (typeof req.body.structured_incident === 'string' ? req.body.structured_incident : JSON.stringify(req.body.structured_incident)) : (mlRes.summary?.structured_incident ? JSON.stringify(mlRes.summary.structured_incident) : null),
-        was_overridden_by_citizen: Boolean(isManualCategory && manualCategory !== predictedCategory) ? 1 : 0,
-        final_citizen_category: finalCategory,
-        is_emergency: effectiveEmergency ? 1 : 0,
-        triage_status: effectiveEmergency ? 'PENDING_OFFICER_TRIAGE' : null,
-        is_crime: isCrimeDetected ? 1 : 0,
-        is_sensitive: isCrimeDetected ? 1 : 0,
-        predicted_resolution_days: predictedDays,
-        sla_deadline: slaDeadline,
-        scene_description: effectiveSceneDescription,
-        scene_type: effectiveSceneType,
-        direct_observations: effectiveDirectObservations
-      });
-
-      const newComplaintId = insertInfo.id;
-
-      // 6. Record Evidence & Visual Analysis in DB with Audit Trail
-      for (const item of uploadedEvidenceItems) {
-        const evRecord = db.insertEvidence({
-          complaint_id: newComplaintId,
-          uploaded_by: citizenId,
-          cloudinary_public_id: item.uploadRes.cloudinary_public_id,
-          cloudinary_url: item.uploadRes.cloudinary_url,
-          secure_url: item.uploadRes.secure_url,
-          resource_type: item.uploadRes.resource_type,
-          format: item.uploadRes.format,
-          original_filename: item.uploadRes.original_filename,
-          file_size: item.uploadRes.file_size,
-          width: item.uploadRes.width,
-          height: item.uploadRes.height,
-          duration: item.uploadRes.duration,
-          thumbnail_url: item.uploadRes.thumbnail_url,
-          blurred_url: cloudinaryService.getBlurredUrl(item.uploadRes.cloudinary_public_id, { resourceType: item.uploadRes.resource_type }),
-          evidence_type: 'initial',
-          is_sensitive: Boolean(isCrimeDetected),
+          tracking_id: trackingId,
+          citizen_id: citizenId,
+          title: complaintTitle,
+          description: description.trim(),
+          category: finalCategory,
+          subcategory: finalSubcategory,
+          priority: finalPriority,
+          text_priority: predictedPriority,
+          visual_priority: visualSeverityLevel || predictedPriority,
+          final_priority: finalPriority,
+          status: officerId ? 'Assigned' : 'Verified',
+          department_id: departmentId,
+          officer_id: officerId,
+          latitude: lat,
+          longitude: lng,
+          userEnteredAddress: req.body.userEnteredAddress || req.body.user_entered_address || address || '',
+          address: address || `${locationLabel}, ${district || 'North 24 Parganas'}`,
+          // Normalized location fields:
+          state: state || 'West Bengal',
+          district_id: district_id ? Number(district_id) : null,
+          district: district || 'North 24 Parganas',
+          subdivision_id: subdivision_id ? Number(subdivision_id) : null,
+          subdivision: subdivision || '',
+          administrative_type: administrative_type || 'Urban',
+          ulb_id: ulb_id ? Number(ulb_id) : null,
+          ulb_type: ulb_type || null,
+          municipality: municipality || '',
+          ward_id: ward_id ? Number(ward_id) : null,
+          ward: ward || '',
+          block_id: block_id ? Number(block_id) : null,
+          block: block || '',
+          gram_panchayat_id: gram_panchayat_id ? Number(gram_panchayat_id) : null,
+          gram_panchayat: gram_panchayat || '',
+          village_id: village_id ? Number(village_id) : null,
+          village: village || '',
+          mouza: mouza || '',
+          police_station_id: police_station_id ? Number(police_station_id) : null,
+          police_station: police_station || jurisdiction_police_station || nearest_police_station || '',
+          nearest_police_station: nearest_police_station || null,
+          nearest_police_station_distance: nearest_police_station_distance !== undefined ? nearest_police_station_distance : null,
+          jurisdiction_police_station: jurisdiction_police_station || null,
+          jurisdiction_verified: Boolean(jurisdiction_verified),
+          location_source: location_source || (req.user?.role === 'officer' ? 'Field Officer On-Site Inspection' : 'Citizen GPS & CivicPulse GIS Engine'),
+          verification_status: verification_status || (req.user?.role === 'officer' ? 'OFFICER_VERIFIED' : 'PARTIALLY_VERIFIED'),
+          sources: sources || {},
+          locality: locality || '',
+          landmark: landmark || '',
+          postal_code: postal_code || '',
+          location_type: location_type || 'Residential',
+          affected_count: Number(affected_count) || 50,
+          image_url: primaryImageUrl,
+          image_verification_report: imageVerificationReport,
+          impact_score: mlRes.impact_assessment?.score || mlRes.summary?.impact_score || 50,
+          impact_label: mlRes.impact_assessment?.label || mlRes.summary?.impact_label || 'Moderate Public Impact',
+          root_causes: mlRes.root_cause_analysis?.possible_causes || [],
+          recommended_actions: mlRes.root_cause_analysis?.recommended_actions || [],
+          upvote_count: 0,
+          upvoter_ids: [],
+          is_duplicate: isDup,
+          duplicate_of_id: dupMatchId ? Number(dupMatchId) : null,
+          duplicate_similarity: dupSim,
+          ml_confidence: mlConfidence,
+          ml_predicted_category: predictedCategory,
+          ml_predicted_priority: finalPriority,
+          predicted_category: predictedCategory,
+          predicted_subcategory: predictedSubcategory,
+          primary_department: predictedCategory,
+          secondary_departments: secondaryDepartments,
+          requires_human_review: requiresHumanReview,
+          incident_type: incidentType,
+          cause_known: causeKnown,
+          classification_reason: resolvedReason,
+          original_predicted_department: predictedCategory,
+          final_department: finalCategory,
+          original_citizen_input: req.body.original_citizen_input || req.body.originalCitizenInput || description.trim(),
+          structured_incident: req.body.structured_incident ? (typeof req.body.structured_incident === 'string' ? req.body.structured_incident : JSON.stringify(req.body.structured_incident)) : (mlRes.summary?.structured_incident ? JSON.stringify(mlRes.summary.structured_incident) : null),
+          was_overridden_by_citizen: Boolean(isManualCategory && manualCategory !== predictedCategory) ? 1 : 0,
+          final_citizen_category: finalCategory,
+          is_emergency: effectiveEmergency ? 1 : 0,
+          triage_status: effectiveEmergency ? 'PENDING_OFFICER_TRIAGE' : null,
+          is_crime: isCrimeDetected ? 1 : 0,
+          is_sensitive: isCrimeDetected ? 1 : 0,
+          predicted_resolution_days: predictedDays,
+          sla_deadline: slaDeadline,
           scene_description: effectiveSceneDescription,
           scene_type: effectiveSceneType,
           direct_observations: effectiveDirectObservations
         });
 
-        db.logEvidenceAudit({
-          complaint_id: newComplaintId,
-          evidence_id: evRecord.id,
-          cloudinary_public_id: item.uploadRes.cloudinary_public_id,
-          action: 'UPLOAD',
-          user_id: citizenId,
-          user_role: req.user.role,
-          user_name: req.user.name,
-          ip_address: req.ip || '127.0.0.1',
-          details: `Uploaded ${item.file.originalname} (${(item.file.size / (1024 * 1024)).toFixed(2)} MB)`
-        });
+        const newComplaintId = insertInfo.id;
 
-        // If primary visual analysis, link to evidence
-        if (primaryVisualAnalysis && !item.isVideo && !primaryVisualAnalysis.saved) {
-          const vRecord = db.insertVisualAnalysis({
+        // 6. Record Evidence & Visual Analysis in DB with Audit Trail
+        for (const item of uploadedEvidenceItems) {
+          const evRecord = db.insertEvidence({
             complaint_id: newComplaintId,
-            complaint_evidence_id: evRecord.id,
-            model_name: primaryVisualAnalysis.model_name || 'CivicPulse-Multimodal-Vision-v2.6',
-            model_version: primaryVisualAnalysis.model_version || '2.6.0',
-            image_quality: primaryVisualAnalysis.image_quality || 'GOOD',
-            quality_metrics: primaryVisualAnalysis.quality_metrics,
-            detected_objects: primaryVisualAnalysis.detected_objects || [],
-            visual_severity: primaryVisualAnalysis.visual_severity || 'UNKNOWN',
-            visual_risk: primaryVisualAnalysis.visual_risk || 'Standard municipal inspection scheduled',
-            evidence_consistency: primaryVisualAnalysis.evidence_consistency || 'MATCH',
-            consistency_details: primaryVisualAnalysis.consistency_details || '',
-            confidence: primaryVisualAnalysis.confidence || 0.94,
-            analysis_status: primaryVisualAnalysis.analysis_status || 'COMPLETED',
-            recommended_action: primaryVisualAnalysis.recommended_action || '',
+            uploaded_by: citizenId,
+            cloudinary_public_id: item.uploadRes.cloudinary_public_id,
+            cloudinary_url: item.uploadRes.cloudinary_url,
+            secure_url: item.uploadRes.secure_url,
+            resource_type: item.uploadRes.resource_type,
+            format: item.uploadRes.format,
+            original_filename: item.uploadRes.original_filename,
+            file_size: item.uploadRes.file_size,
+            width: item.uploadRes.width,
+            height: item.uploadRes.height,
+            duration: item.uploadRes.duration,
+            thumbnail_url: item.uploadRes.thumbnail_url,
+            blurred_url: cloudinaryService.getBlurredUrl(item.uploadRes.cloudinary_public_id, { resourceType: item.uploadRes.resource_type }),
+            evidence_type: 'initial',
+            is_sensitive: Boolean(isCrimeDetected),
             scene_description: effectiveSceneDescription,
             scene_type: effectiveSceneType,
-            direct_observations: effectiveDirectObservations,
-            scene: primaryVisualAnalysis.scene || { description: effectiveSceneDescription, scene_type: effectiveSceneType },
-            evidence: primaryVisualAnalysis.evidence || { direct_observations: effectiveDirectObservations }
+            direct_observations: effectiveDirectObservations
           });
-          primaryVisualAnalysis.saved = true;
-        }
-      }
 
-      // 7. Add initial timeline log
-      db.prepare(`
+          db.logEvidenceAudit({
+            complaint_id: newComplaintId,
+            evidence_id: evRecord.id,
+            cloudinary_public_id: item.uploadRes.cloudinary_public_id,
+            action: 'UPLOAD',
+            user_id: citizenId,
+            user_role: req.user.role,
+            user_name: req.user.name,
+            ip_address: req.ip || '127.0.0.1',
+            details: `Uploaded ${item.file.originalname} (${(item.file.size / (1024 * 1024)).toFixed(2)} MB)`
+          });
+
+          // If primary visual analysis, link to evidence
+          if (primaryVisualAnalysis && !item.isVideo && !primaryVisualAnalysis.saved) {
+            const vRecord = db.insertVisualAnalysis({
+              complaint_id: newComplaintId,
+              complaint_evidence_id: evRecord.id,
+              model_name: primaryVisualAnalysis.model_name || 'CivicPulse-Multimodal-Vision-v2.6',
+              model_version: primaryVisualAnalysis.model_version || '2.6.0',
+              image_quality: primaryVisualAnalysis.image_quality || 'GOOD',
+              quality_metrics: primaryVisualAnalysis.quality_metrics,
+              detected_objects: primaryVisualAnalysis.detected_objects || [],
+              visual_severity: primaryVisualAnalysis.visual_severity || 'UNKNOWN',
+              visual_risk: primaryVisualAnalysis.visual_risk || 'Standard municipal inspection scheduled',
+              evidence_consistency: primaryVisualAnalysis.evidence_consistency || 'MATCH',
+              consistency_details: primaryVisualAnalysis.consistency_details || '',
+              confidence: primaryVisualAnalysis.confidence || 0.94,
+              analysis_status: primaryVisualAnalysis.analysis_status || 'COMPLETED',
+              recommended_action: primaryVisualAnalysis.recommended_action || '',
+              scene_description: effectiveSceneDescription,
+              scene_type: effectiveSceneType,
+              direct_observations: effectiveDirectObservations,
+              scene: primaryVisualAnalysis.scene || { description: effectiveSceneDescription, scene_type: effectiveSceneType },
+              evidence: primaryVisualAnalysis.evidence || { direct_observations: effectiveDirectObservations }
+            });
+            primaryVisualAnalysis.saved = true;
+          }
+        }
+
+        // 7. Add initial timeline log
+        db.prepare(`
         INSERT INTO complaint_timeline (complaint_id, status, notes, updated_by_name, updated_by_user_id)
         VALUES (?, 'Submitted', ?, 'Multimodal AI Pipeline', NULL)
       `).run(newComplaintId, `Registered with Multimodal AI Fusion: Category=${finalCategory}, Priority=${finalPriority} (Text: ${predictedPriority}, Visual: ${visualSeverityLevel || 'N/A'}).`);
 
-      if (officerId) {
-        db.prepare(`
+        if (officerId) {
+          db.prepare(`
           INSERT INTO complaint_timeline (complaint_id, status, notes, updated_by_name, updated_by_user_id)
           VALUES (?, 'Assigned', 'Department and Field Officer automatically routed based on AI categorization.', 'Smart Routing Engine', NULL)
         `).run(newComplaintId);
-      }
+        }
 
-      // 6. Role-aware notifications: Citizen + Assigned Officer/Department + Admins
-      notificationService.notifyUser(citizenId, {
-        title: 'Complaint Registered',
-        message: `Your complaint #${trackingId} (${finalCategory} - ${finalPriority} Priority) has been received.`,
-        link: `/complaints/${newComplaintId}`,
-        type: 'success'
-      });
+        // 6. Role-aware notifications: Citizen + Assigned Officer/Department + Admins
+        notificationService.notifyUser(citizenId, {
+          title: 'Complaint Registered',
+          message: `Your complaint #${trackingId} (${finalCategory} - ${finalPriority} Priority) has been received.`,
+          link: `/complaints/${newComplaintId}`,
+          type: 'success'
+        });
 
-      const isUrgent = finalPriority === 'CRITICAL' || finalPriority === 'HIGH';
-      if (officerId) {
-        notificationService.notifyUser(officerId, {
-          title: finalPriority === 'CRITICAL' ? '🚨 Emergency Case Assigned' : 'New Task Auto-Assigned',
-          message: `${finalPriority} complaint #${trackingId} (${finalCategory}) at ${district || locality || 'West Bengal'} routed to you.`,
-          link: `/officer-dashboard`,
-          type: isUrgent ? 'critical' : 'info'
-        });
-      } else if (departmentId) {
-        notificationService.notifyDepartmentOfficers(departmentId, {
-          title: 'New Departmental Case',
-          message: `New ${finalPriority} complaint #${trackingId} (${finalCategory}) awaits officer claim.`,
-          link: `/officer-dashboard`,
-          type: isUrgent ? 'warning' : 'info'
-        });
-      }
+        const isUrgent = finalPriority === 'CRITICAL' || finalPriority === 'HIGH';
+        if (officerId) {
+          notificationService.notifyUser(officerId, {
+            title: finalPriority === 'CRITICAL' ? '🚨 Emergency Case Assigned' : 'New Task Auto-Assigned',
+            message: `${finalPriority} complaint #${trackingId} (${finalCategory}) at ${district || locality || 'West Bengal'} routed to you.`,
+            link: `/officer-dashboard`,
+            type: isUrgent ? 'critical' : 'info'
+          });
+        } else if (departmentId) {
+          notificationService.notifyDepartmentOfficers(departmentId, {
+            title: 'New Departmental Case',
+            message: `New ${finalPriority} complaint #${trackingId} (${finalCategory}) awaits officer claim.`,
+            link: `/officer-dashboard`,
+            type: isUrgent ? 'warning' : 'info'
+          });
+        }
 
         notificationService.notifyAdmins({
           title: finalPriority === 'CRITICAL' ? '🚨 Critical Complaint Filed' : 'New Civic Complaint Filed',

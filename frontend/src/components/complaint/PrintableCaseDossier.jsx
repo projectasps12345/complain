@@ -189,8 +189,8 @@ export default function PrintableCaseDossier({ complaint, onClose, isOpen = true
         }}
       >
         {/* Top Control Bar (Screen Only - Hidden during Print) */}
-        <div 
-          className="no-print" 
+        <div
+          className="no-print dossier-toolbar"
           style={{
             position: 'sticky',
             top: 0,
@@ -205,20 +205,21 @@ export default function PrintableCaseDossier({ complaint, onClose, isOpen = true
             boxShadow: '0 4px 12px rgba(0,0,0,0.15)'
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <FileText size={20} color="#38bdf8" />
-            <div>
-              <strong style={{ fontSize: '0.96rem' }}>Official Case Dossier Preview</strong>
-              <div style={{ fontSize: '0.74rem', opacity: 0.8 }}>
-                Formatted for Government Archive, Field Handover & Legal Audits (1–2 Page Format)
+          <div className="dossier-toolbar-title-wrap" style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+            <FileText size={20} color="#38bdf8" style={{ flexShrink: 0 }} />
+            <div style={{ minWidth: 0 }}>
+              <strong style={{ fontSize: '0.96rem', display: 'block' }}>Official Case Dossier Preview</strong>
+              <div className="dossier-toolbar-subtitle" style={{ fontSize: '0.74rem', opacity: 0.82 }}>
+                Formatted for Government Archive, Field Handover &amp; Legal Audits (1–2 Page Format)
               </div>
             </div>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <div className="dossier-toolbar-actions" style={{ display: 'flex', alignItems: 'center', gap: '10px', flexShrink: 0 }}>
             <button
               type="button"
               onClick={handlePrint}
+              className="dossier-print-btn"
               style={{
                 background: '#0284c7',
                 border: 'none',
@@ -229,17 +230,22 @@ export default function PrintableCaseDossier({ complaint, onClose, isOpen = true
                 fontWeight: 700,
                 display: 'flex',
                 alignItems: 'center',
+                justifyContent: 'center',
                 gap: '8px',
                 cursor: 'pointer',
+                whiteSpace: 'nowrap',
                 boxShadow: '0 2px 8px rgba(2, 132, 199, 0.4)'
               }}
             >
-              <Printer size={16} /> Print Full Case File / Save PDF
+              <Printer size={16} style={{ flexShrink: 0 }} />
+              <span className="desktop-only">Print Full Case File / Save PDF</span>
+              <span className="mobile-only">Print / Save PDF</span>
             </button>
 
             <button
               type="button"
               onClick={onClose}
+              className="dossier-close-btn"
               style={{
                 background: 'rgba(255, 255, 255, 0.12)',
                 border: 'none',
@@ -250,28 +256,30 @@ export default function PrintableCaseDossier({ complaint, onClose, isOpen = true
                 cursor: 'pointer',
                 display: 'flex',
                 alignItems: 'center',
-                gap: '4px'
+                justifyContent: 'center',
+                gap: '4px',
+                whiteSpace: 'nowrap'
               }}
               title="Close Preview"
             >
-              <X size={16} /> Close
+              <X size={16} style={{ flexShrink: 0 }} /> Close
             </button>
           </div>
         </div>
 
         {/* Printable Official Case Dossier Document */}
-        <div 
-          className="printable-case-dossier" 
-          style={{ 
-            padding: '24px 28px', 
-            background: '#ffffff', 
+        <div
+          className="printable-case-dossier"
+          style={{
+            padding: '24px 28px',
+            background: '#ffffff',
             color: '#0f172a',
             fontFamily: "'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif",
             lineHeight: 1.4
           }}
         >
           {/* Header: Government Seal & Official Title Strip */}
-          <div style={{
+          <div className="dossier-doc-header" style={{
             borderBottom: '2.5px double #0f172a',
             paddingBottom: '10px',
             marginBottom: '12px',
@@ -280,41 +288,41 @@ export default function PrintableCaseDossier({ complaint, onClose, isOpen = true
             justifyContent: 'space-between',
             gap: '14px'
           }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+            <div className="dossier-doc-brand" style={{ display: 'flex', alignItems: 'center', gap: '14px', minWidth: 0 }}>
               <div style={{
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
                 flexShrink: 0
               }}>
-                <img 
-                  src={wbGovtLogo} 
-                  alt="Government of West Bengal" 
+                <img
+                  src={wbGovtLogo}
+                  alt="Government of West Bengal"
                   className="dossier-header-logo"
                   style={{
                     height: '62px',
                     width: 'auto',
                     objectFit: 'contain',
                     background: 'transparent'
-                  }} 
+                  }}
                 />
               </div>
 
-              <div>
-                <div style={{ fontSize: '0.74rem', fontWeight: 800, letterSpacing: '0.7px', textTransform: 'uppercase', color: '#0369a1' }}>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: '0.74rem', fontWeight: 800, letterSpacing: '0.5px', textTransform: 'uppercase', color: '#0369a1' }}>
                   GOVERNMENT OF WEST BENGAL • {formattedDeptName}
                 </div>
-                <h1 style={{ margin: '2px 0 1px', fontSize: '1.25rem', fontWeight: 900, color: '#0f172a', letterSpacing: '-0.3px' }}>
+                <h1 className="dossier-doc-title" style={{ margin: '2px 0 1px', fontSize: '1.25rem', fontWeight: 900, color: '#0f172a', letterSpacing: '-0.3px' }}>
                   {rawDept.toUpperCase()} — CASE DOSSIER
                 </h1>
                 <div style={{ fontSize: '0.78rem', color: '#334155' }}>
-                  Official Incident Record & Photographic Evidence Docket • #{comp.tracking_id || comp.id}
+                  Official Incident Record &amp; Photographic Evidence Docket • #{comp.tracking_id || comp.id}
                 </div>
               </div>
             </div>
 
             {/* Tracking ID & Barcode Area */}
-            <div style={{ textAlign: 'right', flexShrink: 0 }}>
+            <div className="dossier-doc-badge-col" style={{ textAlign: 'right', flexShrink: 0 }}>
               <div style={{
                 background: '#0f172a',
                 color: '#ffffff',
@@ -351,7 +359,7 @@ export default function PrintableCaseDossier({ complaint, onClose, isOpen = true
               1. GRIEVANCE IDENTIFICATION & ADMINISTRATIVE ROUTING
             </div>
 
-            <table className="dossier-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
+            <table className="dossier-table dossier-kv-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
               <tbody>
                 <tr>
                   <td style={{ padding: '4px 8px', border: '1px solid #cbd5e1', width: '22%', background: '#f8fafc', fontWeight: 700 }}>Tracking ID:</td>
@@ -412,7 +420,7 @@ export default function PrintableCaseDossier({ complaint, onClose, isOpen = true
               2. COMPLAINANT STATEMENT & GROUND JURISDICTION
             </div>
 
-            <table className="dossier-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem', marginBottom: '6px' }}>
+            <table className="dossier-table dossier-kv-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem', marginBottom: '6px' }}>
               <tbody>
                 <tr>
                   <td style={{ padding: '4px 8px', border: '1px solid #cbd5e1', width: '22%', background: '#f8fafc', fontWeight: 700 }}>Citizen Name:</td>
@@ -516,7 +524,7 @@ export default function PrintableCaseDossier({ complaint, onClose, isOpen = true
               padding: '8px 12px',
               background: '#f8fafc'
             }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px' }}>
+              <div className="dossier-vision-header" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px', flexWrap: 'wrap', gap: '4px' }}>
                 <span style={{ fontSize: '0.8rem', fontWeight: 800, color: '#0369a1' }}>
                   Vision-Language Model Scene Analysis:
                 </span>
@@ -561,7 +569,7 @@ export default function PrintableCaseDossier({ complaint, onClose, isOpen = true
             </div>
 
             {initialEvidence.length > 0 ? (
-              <div style={{
+              <div className="dossier-evidence-grid" style={{
                 display: 'grid',
                 gridTemplateColumns: initialEvidence.length > 1 ? '1fr 1fr' : '1fr',
                 gap: '12px'
@@ -630,7 +638,7 @@ export default function PrintableCaseDossier({ complaint, onClose, isOpen = true
                 6. FIELD REMEDIATION PROOF & COMPLETION AUDIT (BEFORE VS AFTER)
               </div>
 
-              <div style={{
+              <div className="dossier-before-after-grid" style={{
                 display: 'grid',
                 gridTemplateColumns: '1fr 1fr',
                 gap: '12px',
@@ -701,7 +709,7 @@ export default function PrintableCaseDossier({ complaint, onClose, isOpen = true
               7. OFFICIAL AUDIT TRAIL & STATUS PROGRESSION
             </div>
 
-            <table className="dossier-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.76rem' }}>
+            <table className="dossier-table dossier-timeline-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.76rem' }}>
               <thead>
                 <tr style={{ background: '#f8fafc', borderBottom: '1.5px solid #cbd5e1' }}>
                   <th style={{ padding: '4px 6px', textAlign: 'left', border: '1px solid #cbd5e1', width: '22%' }}>Timestamp</th>
@@ -751,7 +759,7 @@ export default function PrintableCaseDossier({ complaint, onClose, isOpen = true
               OFFICIAL ATTESTATION & FIELD VERIFICATION SIGNATURES
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '14px', alignItems: 'flex-end', paddingTop: '8px' }}>
+            <div className="dossier-signatures-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '14px', alignItems: 'flex-end', paddingTop: '8px' }}>
               {/* Field Officer Signature */}
               <div style={{ textAlign: 'center' }}>
                 <div style={{ borderBottom: '1px dashed #0f172a', marginBottom: '4px', height: '18px' }}></div>
