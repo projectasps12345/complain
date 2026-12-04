@@ -3,7 +3,7 @@ const path = require('path');
 const axios = require('axios');
 
 const ML_SERVICE_URL = process.env.ML_SERVICE_URL || 'http://127.0.0.1:8000';
-const ML_OFFLINE_COOLDOWN_MS = 15000;
+const ML_OFFLINE_COOLDOWN_MS = 10000;
 let mlServiceUnavailableUntil = 0;
 
 function isMlServiceAvailable() {
@@ -648,11 +648,13 @@ class MLClient {
     const mlPrioConf = Number(baseResult.priority_prediction?.confidence ?? baseResult.summary?.priority_confidence ?? 0);
     const mlIsEmergency = Boolean(baseResult.summary?.is_emergency || baseResult.emergency_analysis?.is_emergency);
 
-    const mlUncertainOrFallback = !isFromMLService || mlCat === 'CLASSIFICATION_UNCERTAIN' || mlConf < 0.84;
+    const mlUncertainOrFallback = !isFromMLService || mlCat === 'CLASSIFICATION_UNCERTAIN' || mlConf < 0.86;
     const departmentsDiffer = mlCat !== aiResult.department;
 
     // Use AI department if ML was uncertain/fallback/lower-confidence, or if ML & AI disagree with high AI confidence
-    const useAIDept = mlUncertainOrFallback || (departmentsDiffer && mlConf < 0.90 && aiResult.department_confidence >= 0.85);
+    const useAIDept =
+      mlUncertainOrFallback ||
+      (departmentsDiffer && (mlConf < 0.93 || aiResult.department_confidence >= mlConf) && aiResult.department_confidence >= 0.86);
     const finalCat = useAIDept ? aiResult.department : mlCat;
     const finalSubcat = useAIDept
       ? (aiResult.subcategory || baseResult.summary?.subcategory || 'General Issue')
@@ -777,7 +779,7 @@ class MLClient {
 
     if (isMlServiceAvailable()) {
       try {
-        const response = await axios.post(`${ML_SERVICE_URL}/predict/all`, data, { timeout: 3000 });
+        const response = await axios.post(`${ML_SERVICE_URL}/predict/all`, data, { timeout: 5000 });
         // Enrich response with impact score, root causes, and emergency analysis
         const localEnrichment = localPredictAll(data);
         const resolvedCatRaw = response.data.summary?.primaryDepartment || response.data.summary?.category || response.data.category_prediction?.predicted_category || 'Public Grievance / General Administration';
@@ -831,7 +833,7 @@ class MLClient {
     }
 
     // Stage 2: Hybrid Generative AI Classification, Priority Reasoning & Justification
-    // Activates only for uncertain/low-confidence cases or explicitly requested AI justification
+    // Activates for untrained/uncertain/low-confidence cases, offline ML fallback, or forced AI verification
     const deptCat = baseResult.summary?.primaryDepartment || 'CLASSIFICATION_UNCERTAIN';
     const deptConf = Number(baseResult.summary?.departmentConfidence ?? 0);
     const prioConf = Number(baseResult.summary?.priority_confidence ?? baseResult.priority_prediction?.confidence ?? 0);
@@ -839,9 +841,10 @@ class MLClient {
       data.enable_ai_reasoning !== false &&
       (data.text || '').trim().length >= 8 &&
       (
+        !isFromMLService ||
         deptCat === 'CLASSIFICATION_UNCERTAIN' ||
-        deptConf < 0.78 ||
-        prioConf < 0.75 ||
+        deptConf < 0.88 ||
+        prioConf < 0.90 ||
         Boolean(baseResult.summary?.requiresHumanReview) ||
         Boolean(data.force_ai_reasoning)
       )
@@ -1003,7 +1006,7 @@ class MLClient {
         text_category: textCategory || '',
         text_subcategory: textSubcategory || '',
         description: description || ''
-      }, { timeout: 8000 });
+      }, { timeout: 15000 });
       return response.data;
     } catch (err) {
       noteMlServiceError(err);
@@ -1013,6 +1016,7 @@ class MLClient {
       const focalObjects = [];
 
       return {
+        is_fallback: true,
         analysis_id: `ANL-LOCAL-${Date.now()}`,
         image_id: imageId || 'IMG-LOCAL-001',
         scene_analysis: {
@@ -1115,7 +1119,7 @@ class MLClient {
         fraud_risk_level: data.fraud_risk_level || null,
         fraud_indicators: data.fraud_indicators || [],
         clearance_tier: data.clearance_tier || null
-      }, { timeout: 2000 });
+      }, { timeout: 3500 });
       return response.data;
     } catch (err) {
       noteMlServiceError(err);

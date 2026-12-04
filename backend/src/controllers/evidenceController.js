@@ -669,6 +669,8 @@ class EvidenceController {
 
       const fallbackAnalysis = {
 
+        is_fallback: true,
+
         analysis_id: `ANL-PREVIEW-FB-${Date.now()}`,
 
         scene_analysis: {

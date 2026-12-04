@@ -34,6 +34,7 @@ import api from '../../services/api';
 import KPICards from '../../components/dashboard/KPICards';
 import AnalyticsCharts from '../../components/dashboard/AnalyticsCharts';
 import Modal from '../../components/common/Modal';
+import HorizontalScrollTable from '../../components/common/HorizontalScrollTable';
 import AIImageAnalysisCard from '../../components/complaint/AIImageAnalysisCard';
 
 export default function AdminDashboard({ setCurrentRoute, setSelectedComplaintId }) {
@@ -650,12 +651,7 @@ export default function AdminDashboard({ setCurrentRoute, setSelectedComplaintId
               </div>
 
               {/* Table */}
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', marginBottom: '8px' }}>
-                <span style={{ fontSize: '0.72rem', color: 'var(--accent-cyan)', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                  ↔ Scroll horizontally to view all columns
-                </span>
-              </div>
-              <div className="table-responsive" style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch', width: '100%' }}>
+              <HorizontalScrollTable hint="Drag cursor, bar, or use ←/→ arrows">
                 <table style={{ minWidth: '980px', width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
                   <thead>
                     <tr style={{ borderBottom: '1px solid var(--border-subtle)', color: 'var(--text-secondary)' }}>
@@ -857,7 +853,7 @@ export default function AdminDashboard({ setCurrentRoute, setSelectedComplaintId
                     })}
                   </tbody>
                 </table>
-              </div>
+              </HorizontalScrollTable>
             </div>
           </>
         )}
@@ -1098,14 +1094,8 @@ export default function AdminDashboard({ setCurrentRoute, setSelectedComplaintId
                 Loading registry records...
               </div>
             ) : (
-              <>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', marginBottom: '8px' }}>
-                  <span style={{ fontSize: '0.72rem', color: 'var(--accent-cyan)', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                    ↔ Scroll horizontally to view all columns
-                  </span>
-                </div>
-                <div className="table-responsive" style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch', width: '100%' }}>
-                  <table style={{ minWidth: '780px', width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.84rem' }}>
+              <HorizontalScrollTable hint="Drag cursor, bar, or use ←/→ arrows">
+                <table style={{ minWidth: '780px', width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.84rem' }}>
                     <thead>
                       <tr style={{ borderBottom: '1px solid var(--border-subtle)', color: 'var(--text-secondary)' }}>
                         <th style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>ID</th>
@@ -1202,8 +1192,7 @@ export default function AdminDashboard({ setCurrentRoute, setSelectedComplaintId
                       })}
                     </tbody>
                   </table>
-                </div>
-              </>
+              </HorizontalScrollTable>
             )}
           </div>
         )}
@@ -1290,14 +1279,8 @@ export default function AdminDashboard({ setCurrentRoute, setSelectedComplaintId
                   No citizen accounts match your search.
                 </div>
               ) : (
-                <>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', marginBottom: '8px' }}>
-                    <span style={{ fontSize: '0.72rem', color: 'var(--accent-cyan)', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                      ↔ Scroll horizontally to view all columns
-                    </span>
-                  </div>
-                  <div className="table-responsive" style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch', width: '100%' }}>
-                    <table style={{ minWidth: '860px', width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.84rem' }}>
+                <HorizontalScrollTable hint="Drag cursor, bar, or use ←/→ arrows">
+                  <table style={{ minWidth: '860px', width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.84rem' }}>
                       <thead>
                         <tr style={{ borderBottom: '1px solid var(--border-subtle)', color: 'var(--text-secondary)' }}>
                           <th style={{ padding: '11px 12px', whiteSpace: 'nowrap' }}>Citizen</th>
@@ -1382,8 +1365,7 @@ export default function AdminDashboard({ setCurrentRoute, setSelectedComplaintId
                         ))}
                       </tbody>
                     </table>
-                  </div>
-                </>
+                </HorizontalScrollTable>
               )}
             </div>
           );

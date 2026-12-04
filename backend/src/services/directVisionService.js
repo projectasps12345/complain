@@ -110,83 +110,44 @@ Return valid JSON matching this schema:
 
 class DirectVisionService {
   constructor() {
-    this.models = [
-      'gemini-3.5-flash-lite',
-      'gemini-3.1-flash-lite',
-      'gemini-flash-lite-latest',
-      'gemini-3.5-flash'
-    ];
-    this.visionCooldownUntil = 0;
+    this.primaryModels = ['gemini-3.1-flash-lite', 'gemini-3.5-flash'];
+    this.backupModels = ['gemini-3.5-flash-lite', 'gemini-flash-lite-latest'];
+    this.models = [...this.primaryModels, ...this.backupModels];
+    this.authCooldownUntil = 0;
   }
 
   getApiKey() {
     return process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '';
   }
 
-  async analyzeImage(options) {
-    const { imageBuffer, imageBase64, imageUrl, textCategory, textSubcategory, description, title } = options;
-    const apiKey = this.getApiKey();
+  detectMimeType(base64Str, contentTypeHeader = '') {
+    const hdr = String(contentTypeHeader || '').toLowerCase();
+    if (hdr.includes('png')) return 'image/png';
+    if (hdr.includes('webp')) return 'image/webp';
+    if (hdr.includes('gif')) return 'image/gif';
+    if (hdr.includes('jpeg') || hdr.includes('jpg')) return 'image/jpeg';
 
-    if (!apiKey) {
-      console.warn('[DirectVisionService] No GEMINI_API_KEY configured.');
-      return null;
-    }
+    const prefix = (base64Str || '').slice(0, 16);
+    if (prefix.startsWith('iVBOR')) return 'image/png';
+    if (prefix.startsWith('UklGR')) return 'image/webp';
+    if (prefix.startsWith('R0lGOD')) return 'image/gif';
+    return 'image/jpeg';
+  }
 
-    // 1. Resolve raw base64 data
-    let cleanBase64 = null;
-    if (imageBase64) {
-      cleanBase64 = imageBase64.includes(',') ? imageBase64.split(',')[1] : imageBase64;
-    } else if (imageBuffer && Buffer.isBuffer(imageBuffer)) {
-      cleanBase64 = imageBuffer.toString('base64');
-    } else if (imageUrl) {
-      try {
-        const controller = new AbortController();
-        const tId = setTimeout(() => controller.abort(), 6000);
-        const imgResp = await fetch(imageUrl, { signal: controller.signal });
-        clearTimeout(tId);
-        const arrayBuf = await imgResp.arrayBuffer();
-        cleanBase64 = Buffer.from(arrayBuf).toString('base64');
-      } catch (dlErr) {
-        console.warn('[DirectVisionService] Failed to download image from URL:', dlErr.message);
-        return null;
-      }
-    }
+  async _invokeModelWave(modelsToTry, apiKey, basePayload, textCategory, timeoutMs = 15000) {
+    const fs = require('fs');
+    const uniqueModels = [...new Set(modelsToTry.filter(Boolean))];
+    if (uniqueModels.length === 0) throw new Error('No vision models available');
 
-    if (!cleanBase64) {
-      return null;
-    }
+    const controllers = new Map();
+    let winnerResolved = false;
 
-    if (Date.now() < this.visionCooldownUntil) {
-      return null;
-    }
-
-    const basePayload = {
-      contents: [
-        {
-          parts: [
-            {
-              text: `${SYSTEM_PROMPT}\n\nInspect ONLY what is physically visible inside this image. Do NOT guess or invent issues not visible in the photograph.`
-            },
-            {
-              inline_data: {
-                mime_type: 'image/jpeg',
-                data: cleanBase64
-              }
-            }
-          ]
-        }
-      ],
-      generationConfig: {
-        responseMimeType: 'application/json',
-        temperature: 0.1
-      }
-    };
-
-    // 2. Race top Gemini Flash models in parallel with a tight 5s timeout instead of waiting sequentially (up to 36s)
     const callModel = async (model) => {
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 5000);
+      controllers.set(model, controller);
+      const timeoutId = setTimeout(() => controller.abort(new Error('timeout')), timeoutMs);
+
       try {
         const response = await fetch(url, {
           method: 'POST',
@@ -200,7 +161,9 @@ class DirectVisionService {
           const errData = await response.json().catch(() => ({}));
           const msg = errData?.error?.message || response.statusText;
           console.warn(`[DirectVisionService] Model ${model} returned ${response.status}:`, msg);
-          throw new Error(msg);
+          const err = new Error(msg);
+          err.status = response.status;
+          throw err;
         }
 
         const data = await response.json();
@@ -211,20 +174,124 @@ class DirectVisionService {
         if (!parsed || (!parsed.department && !parsed.detected_incident)) {
           throw new Error('Malformed vision JSON');
         }
+
+        winnerResolved = true;
+        for (const [mName, ctrl] of controllers.entries()) {
+          if (mName !== model) {
+            try { ctrl.abort(new Error('winner_selected')); } catch (_) {}
+          }
+        }
         return this.buildStandardResponse(parsed, model, textCategory);
       } catch (err) {
         clearTimeout(timeoutId);
-        console.warn(`[DirectVisionService] Model ${model} request error:`, err.message);
+        if (!winnerResolved && err.message !== 'winner_selected') {
+          console.warn(`[DirectVisionService] Model ${model} request error:`, err.message);
+        }
         throw err;
       }
     };
 
-    try {
-      return await Promise.any(this.models.map(callModel));
-    } catch (_) {
-      // Brief cooldown if all vision models fail/throttle simultaneously
-      this.visionCooldownUntil = Date.now() + 20000;
+    return Promise.any(uniqueModels.map(callModel));
+  }
+
+  async analyzeImage(options) {
+    const fs = require('fs');
+    const path = require('path');
+    const { imageBuffer, imageBase64, imageUrl, textCategory, textSubcategory, description, title } = options;
+    const apiKey = this.getApiKey();
+
+    if (!apiKey) {
+      console.warn('[DirectVisionService] No GEMINI_API_KEY configured.');
       return null;
+    }
+
+    // 1. Resolve raw base64 data & MIME type
+    let cleanBase64 = null;
+    let detectedMime = '';
+    if (imageBase64) {
+      if (imageBase64.startsWith('data:')) {
+        const mimeMatch = imageBase64.match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,/i);
+        if (mimeMatch) detectedMime = mimeMatch[1];
+      }
+      cleanBase64 = imageBase64.includes(',') ? imageBase64.split(',')[1] : imageBase64;
+    } else if (imageBuffer && Buffer.isBuffer(imageBuffer)) {
+      cleanBase64 = imageBuffer.toString('base64');
+    } else if (imageUrl) {
+      try {
+        if (imageUrl.startsWith('/uploads/')) {
+          const localFile = path.resolve(__dirname, '../../uploads', imageUrl.replace('/uploads/', ''));
+          if (fs.existsSync(localFile)) {
+            cleanBase64 = fs.readFileSync(localFile).toString('base64');
+          }
+        } else {
+          const controller = new AbortController();
+          const tId = setTimeout(() => controller.abort(), 12000);
+          const imgResp = await fetch(imageUrl, { signal: controller.signal });
+          clearTimeout(tId);
+          if (!imgResp.ok) {
+            throw new Error(`HTTP ${imgResp.status}`);
+          }
+          detectedMime = imgResp.headers.get('content-type') || '';
+          const arrayBuf = await imgResp.arrayBuffer();
+          cleanBase64 = Buffer.from(arrayBuf).toString('base64');
+        }
+      } catch (dlErr) {
+        console.warn('[DirectVisionService] Failed to download image from URL:', dlErr.message);
+        return null;
+      }
+    }
+
+    if (!cleanBase64) {
+      return null;
+    }
+
+    if (Date.now() < this.authCooldownUntil) {
+      return null;
+    }
+
+    const mimeType = this.detectMimeType(cleanBase64, detectedMime);
+    const timeoutMs = Math.max(15000, Number(process.env.GEMINI_REQUEST_TIMEOUT || 15) * 1000);
+
+    const basePayload = {
+      contents: [
+        {
+          parts: [
+            {
+              text: `${SYSTEM_PROMPT}\n\nInspect ONLY what is physically visible inside this image. Do NOT guess or invent issues not visible in the photograph.`
+            },
+            {
+              inline_data: {
+                mime_type: mimeType,
+                data: cleanBase64
+              }
+            }
+          ]
+        }
+      ],
+      generationConfig: {
+        responseMimeType: 'application/json',
+        temperature: 0.1
+      }
+    };
+
+    // 2. Race fast Gemini models with generous timeout, then fall back to backup pair if needed
+    try {
+      return await this._invokeModelWave(this.primaryModels, apiKey, basePayload, textCategory, timeoutMs);
+    } catch (primaryErr) {
+      const envModel = process.env.GEMINI_VISION_MODEL;
+      const backupPool = envModel ? [envModel, ...this.backupModels] : this.backupModels;
+      try {
+        return await this._invokeModelWave(backupPool, apiKey, basePayload, textCategory, timeoutMs);
+      } catch (backupErr) {
+        const errs = [
+          ...(Array.isArray(primaryErr?.errors) ? primaryErr.errors : [primaryErr]),
+          ...(Array.isArray(backupErr?.errors) ? backupErr.errors : [backupErr])
+        ].filter(Boolean);
+        if (errs.length > 0 && errs.every(e => e.status === 401 || e.status === 403)) {
+          this.authCooldownUntil = Date.now() + 2 * 60 * 1000;
+        }
+        return null;
+      }
     }
   }
 

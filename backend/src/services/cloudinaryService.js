@@ -1,10 +1,10 @@
 const fs = require('fs');
 const path = require('path');
-const { cloudinary, isConfigured } = require('../config/cloudinary');
+const { cloudinary, isConfigured, cloudName } = require('../config/cloudinary');
 
-const CLOUDINARY_UPLOAD_TIMEOUT_MS = 4500;
-const CLOUDINARY_COOLDOWN_MS = 10 * 60 * 1000;
-let cloudinaryDisabledUntil = 0;
+const CLOUDINARY_IMAGE_TIMEOUT_MS = 25000;
+const CLOUDINARY_VIDEO_TIMEOUT_MS = 60000;
+const CLOCK_SYNC_TTL_MS = 10 * 60 * 1000;
 
 function withTimeout(promise, ms, label = 'Cloudinary upload timed out') {
   let timer;
@@ -18,9 +18,72 @@ function withTimeout(promise, ms, label = 'Cloudinary upload timed out') {
 
 /**
  * Enterprise Cloudinary Evidence Management Service
- * Handles folder-organized uploads, asset transformations, signed URLs, and cleanup.
+ * Handles server-clock synchronization, folder-organized uploads, asset transformations, and cleanup.
  */
 class CloudinaryService {
+  constructor() {
+    this.clockOffsetMs = 0;
+    this.lastClockSyncAt = 0;
+    this._clockSyncPromise = null;
+    if (isConfigured && cloudName) {
+      setTimeout(() => this.syncServerClock().catch(() => {}), 300);
+    }
+  }
+
+  /**
+   * Returns current Unix timestamp (seconds) adjusted for any PC clock skew vs Cloudinary UTC servers.
+   */
+  getSyncedUnixTimestamp() {
+    return Math.floor((Date.now() + this.clockOffsetMs) / 1000);
+  }
+
+  /**
+   * Synchronizes local-to-Cloudinary UTC clock offset from Cloudinary's HTTP Date header.
+   * Prevents "Stale request" errors when local machine time differs from UTC by > 1 hour.
+   */
+  async syncServerClock(force = false) {
+    if (!isConfigured || !cloudName) return this.clockOffsetMs;
+    const now = Date.now();
+    if (!force && this.lastClockSyncAt > 0 && now - this.lastClockSyncAt < CLOCK_SYNC_TTL_MS) {
+      return this.clockOffsetMs;
+    }
+    if (this._clockSyncPromise && !force) {
+      return this._clockSyncPromise;
+    }
+
+    this._clockSyncPromise = (async () => {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 9000);
+      try {
+        const resp = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/ping`, {
+          method: 'GET',
+          signal: controller.signal
+        });
+        const serverDateStr = resp.headers.get('date');
+        if (serverDateStr) {
+          const serverMs = Date.parse(serverDateStr);
+          if (!Number.isNaN(serverMs)) {
+            this.clockOffsetMs = serverMs - Date.now();
+            this.lastClockSyncAt = Date.now();
+            if (Math.abs(this.clockOffsetMs) > 60000) {
+              console.log(
+                `✓ [Cloudinary] Synchronized server clock offset: ${Math.round(this.clockOffsetMs / 1000)}s`
+              );
+            }
+          }
+        }
+      } catch (err) {
+        console.warn('[Cloudinary] Server clock sync skipped:', err.message);
+      } finally {
+        clearTimeout(timeoutId);
+        this._clockSyncPromise = null;
+      }
+      return this.clockOffsetMs;
+    })();
+
+    return this._clockSyncPromise;
+  }
+
   /**
    * Builds the designated Cloudinary folder path for an evidence asset
    * Structure: civicpulse/complaints/{complaintId}/{folderType}/
@@ -32,9 +95,29 @@ class CloudinaryService {
     return `civicpulse/complaints/${cleanId}/${selectedFolder}`;
   }
 
+  async _executeUpload(filePathOrBuffer, uploadOptions, timeoutMs) {
+    if (Buffer.isBuffer(filePathOrBuffer)) {
+      return withTimeout(
+        new Promise((resolve, reject) => {
+          const stream = cloudinary.uploader.upload_stream(uploadOptions, (err, result) => {
+            if (err) return reject(err);
+            resolve(result);
+          });
+          stream.end(filePathOrBuffer);
+        }),
+        timeoutMs + 1000
+      );
+    }
+
+    return withTimeout(
+      cloudinary.uploader.upload(filePathOrBuffer, uploadOptions),
+      timeoutMs + 1000
+    );
+  }
+
   /**
    * Uploads an evidence file to Cloudinary with folder hierarchy & tags
-   * Supports local file path, file buffer, or stream
+   * Supports local file path or file buffer
    */
   async uploadEvidence(filePathOrBuffer, options = {}) {
     const {
@@ -47,47 +130,38 @@ class CloudinaryService {
 
     const folder = this.getFolderPath(complaintId, folderType);
     const publicIdPrefix = path.parse(originalFilename).name.replace(/[^a-zA-Z0-9_-]/g, '_');
+    const timeoutMs = resourceType === 'video' ? CLOUDINARY_VIDEO_TIMEOUT_MS : CLOUDINARY_IMAGE_TIMEOUT_MS;
 
-    // 1. If Cloudinary credentials configured and not in error/clock-skew cooldown, try Cloudinary with strict timeout
-    if (isConfigured && Date.now() >= cloudinaryDisabledUntil) {
+    // 1. Always upload to Cloudinary when configured (synchronizing UTC timestamp first)
+    if (isConfigured) {
+      await this.syncServerClock(false);
+
+      const buildOptions = () => {
+        const ts = this.getSyncedUnixTimestamp();
+        return {
+          folder,
+          resource_type: resourceType,
+          timeout: timeoutMs,
+          timestamp: ts,
+          public_id: `${publicIdPrefix}_${ts}_${Math.floor(Math.random() * 1000)}`,
+          tags: ['civicpulse', 'evidence', String(complaintId), ...tags],
+          overwrite: false
+        };
+      };
+
       try {
         let uploadResult;
-
-        if (Buffer.isBuffer(filePathOrBuffer)) {
-          // Stream upload for buffer
-          uploadResult = await withTimeout(
-            new Promise((resolve, reject) => {
-              const stream = cloudinary.uploader.upload_stream(
-                {
-                  folder,
-                  resource_type: resourceType,
-                  timeout: CLOUDINARY_UPLOAD_TIMEOUT_MS,
-                  public_id: `${publicIdPrefix}_${Date.now()}`,
-                  tags: ['civicpulse', 'evidence', String(complaintId), ...tags],
-                  overwrite: false
-                },
-                (err, result) => {
-                  if (err) return reject(err);
-                  resolve(result);
-                }
-              );
-              stream.end(filePathOrBuffer);
-            }),
-            CLOUDINARY_UPLOAD_TIMEOUT_MS + 500
-          );
-        } else {
-          // Direct file path upload
-          uploadResult = await withTimeout(
-            cloudinary.uploader.upload(filePathOrBuffer, {
-              folder,
-              resource_type: resourceType,
-              timeout: CLOUDINARY_UPLOAD_TIMEOUT_MS,
-              public_id: `${publicIdPrefix}_${Date.now()}`,
-              tags: ['civicpulse', 'evidence', String(complaintId), ...tags],
-              overwrite: false
-            }),
-            CLOUDINARY_UPLOAD_TIMEOUT_MS + 500
-          );
+        try {
+          uploadResult = await this._executeUpload(filePathOrBuffer, buildOptions(), timeoutMs);
+        } catch (firstErr) {
+          const firstMsg = String(firstErr?.message || '');
+          if (/stale request|timestamp/i.test(firstMsg)) {
+            console.warn('[Cloudinary] Timestamp skew detected, re-syncing server clock and retrying...');
+            await this.syncServerClock(true);
+            uploadResult = await this._executeUpload(filePathOrBuffer, buildOptions(), timeoutMs);
+          } else {
+            throw firstErr;
+          }
         }
 
         const isVideo = uploadResult.resource_type === 'video';
@@ -119,15 +193,16 @@ class CloudinaryService {
           optimized_url: this.getOptimizedUrl(uploadResult.public_id, { resourceType: uploadResult.resource_type })
         };
       } catch (cloudErr) {
-        const msg = String(cloudErr?.message || '');
-        if (/stale request|timestamp|timed out|timeout|enotfound|econnrefused|401|403/i.test(msg)) {
-          cloudinaryDisabledUntil = Date.now() + CLOUDINARY_COOLDOWN_MS;
+        if (typeof filePathOrBuffer === 'string' && fs.existsSync(filePathOrBuffer)) {
+          try { fs.unlinkSync(filePathOrBuffer); } catch (_) {}
         }
-        console.warn('[Cloudinary] Upload failed, falling back to local storage:', msg);
+        const msg = String(cloudErr?.message || cloudErr);
+        console.error('❌ [Cloudinary] Upload failed:', msg);
+        throw new Error(`Cloudinary upload failed: ${msg}`);
       }
     }
 
-    // 2. Reliable local uploads fallback (ensures complaint submission never stalls or fails on cloud errors)
+    // 2. Fallback to local uploads only when Cloudinary is not configured in .env
     const uploadsDir = path.resolve(__dirname, '../../uploads');
     if (!fs.existsSync(uploadsDir)) {
       fs.mkdirSync(uploadsDir, { recursive: true });
@@ -197,12 +272,37 @@ class CloudinaryService {
     }
 
     try {
+      await this.syncServerClock(false);
+      const ts = this.getSyncedUnixTimestamp();
+      if (Math.abs(this.clockOffsetMs) > 300000) {
+        const res = await cloudinary.api.delete_resources([publicId], {
+          resource_type: resourceType,
+          invalidate: true
+        });
+        const status = res?.deleted?.[publicId];
+        return { success: status === 'deleted' || status === 'not_found', result: status || 'deleted' };
+      }
       const res = await cloudinary.uploader.destroy(publicId, {
         resource_type: resourceType,
-        invalidate: true
+        invalidate: true,
+        timestamp: ts
       });
       return { success: res.result === 'ok' || res.result === 'not found', result: res.result };
     } catch (err) {
+      if (/stale request|timestamp/i.test(String(err?.message || ''))) {
+        try {
+          await this.syncServerClock(true);
+          const apiRes = await cloudinary.api.delete_resources([publicId], {
+            resource_type: resourceType,
+            invalidate: true
+          });
+          const status = apiRes?.deleted?.[publicId];
+          return { success: status === 'deleted' || status === 'not_found', result: status || 'deleted' };
+        } catch (retryErr) {
+          console.error('Cloudinary destroy fallback error:', retryErr.message);
+          return { success: false, error: retryErr.message };
+        }
+      }
       console.error('Cloudinary destroy error:', err.message);
       return { success: false, error: err.message };
     }
@@ -291,7 +391,7 @@ class CloudinaryService {
     if (!isConfigured) return publicId;
 
     const { expiresInSeconds = 3600, resourceType = 'image' } = options;
-    const expiresAt = Math.floor(Date.now() / 1000) + expiresInSeconds;
+    const expiresAt = this.getSyncedUnixTimestamp() + expiresInSeconds;
 
     return cloudinary.url(publicId, {
       resource_type: resourceType,

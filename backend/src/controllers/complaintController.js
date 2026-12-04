@@ -249,11 +249,11 @@ class ComplaintController {
         ward: ward || gram_panchayat || (municipality ? `${municipality} Zone` : (district ? `${district} Sector` : '')),
         affected_count: Number(affected_count) || 50,
         is_emergency: Boolean(manualEmergency),
-        force_ai_reasoning: false,
+        force_ai_reasoning: true,
         existing_complaints: activeComplaints
       };
 
-      // Reuse already-computed Step-2 ML preview when available so Submit & Route avoids redundant LLM waits
+      // Reuse already-computed Step-2 ML preview ONLY when verified by hybrid AI + ML
       let clientMlPreview = null;
       if (req.body.ml_preview_data) {
         try {
@@ -261,19 +261,30 @@ class ComplaintController {
             ? JSON.parse(req.body.ml_preview_data)
             : req.body.ml_preview_data;
           const previewDept = parsedMl?.summary?.primaryDepartment || parsedMl?.category_prediction?.category;
-          if (parsedMl && previewDept && previewDept !== 'CLASSIFICATION_UNCERTAIN' && parsedMl.priority_prediction) {
+          const hasAiVerification = Boolean(parsedMl?.summary?.ai_justification?.used);
+          if (parsedMl && previewDept && previewDept !== 'CLASSIFICATION_UNCERTAIN' && parsedMl.priority_prediction && hasAiVerification) {
             clientMlPreview = parsedMl;
           }
         } catch (_) { }
       }
 
-      // Extract client-side visual analysis & scene description early so Vision AI runs in parallel when missing
+      const isRealVisualAnalysis = (anl) => Boolean(
+        anl &&
+        !anl.is_fallback &&
+        !String(anl.analysis_id || '').startsWith('ANL-LOCAL-') &&
+        !String(anl.analysis_id || '').startsWith('ANL-PREVIEW-FB-')
+      );
+
+      // Extract client-side visual analysis & scene description early (ignore fallback stubs so real Vision AI still runs)
       let clientAnalysis = null;
       if (req.body.visual_analysis_data) {
         try {
-          clientAnalysis = typeof req.body.visual_analysis_data === 'string'
+          const parsedVis = typeof req.body.visual_analysis_data === 'string'
             ? JSON.parse(req.body.visual_analysis_data)
             : req.body.visual_analysis_data;
+          if (isRealVisualAnalysis(parsedVis)) {
+            clientAnalysis = parsedVis;
+          }
         } catch (_) { }
       }
 
@@ -318,7 +329,8 @@ class ComplaintController {
         })
       );
 
-      const visionPromise = (!clientAnalysis && firstImageBufferBase64)
+      const shouldRunPrefetchVision = Boolean(!clientAnalysis && firstImageBufferBase64);
+      const visionPromise = shouldRunPrefetchVision
         ? mlClient.analyzeVisualEvidence({
           imageBase64: firstImageBufferBase64,
           imageUrl: null,
@@ -404,11 +416,11 @@ class ComplaintController {
       }
 
       // 5. AI Computer Vision & Multimodal Priority Fusion
-      if (!primaryVisualAnalysis && !firstImageBufferBase64 && primaryImageUrl && primaryImageUrl.startsWith('http')) {
+      if ((!primaryVisualAnalysis || !isRealVisualAnalysis(primaryVisualAnalysis)) && !shouldRunPrefetchVision && primaryImageUrl) {
         try {
           primaryVisualAnalysis = await mlClient.analyzeVisualEvidence({
-            imageBase64: null,
-            imageUrl: primaryImageUrl,
+            imageBase64: firstImageBufferBase64 || null,
+            imageUrl: firstImageBufferBase64 ? null : primaryImageUrl,
             textCategory: finalCategory,
             textSubcategory: finalSubcategory,
             description: description.trim(),

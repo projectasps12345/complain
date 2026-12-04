@@ -3965,19 +3965,172 @@ code, pre, .tracking-code, .font-mono {
   border-radius: var(--radius-sm);
   margin-bottom: 14px;
   display: block !important;
-  scrollbar-width: thin;
+  scrollbar-width: auto;
+  scrollbar-color: rgba(56, 189, 248, 0.55) rgba(148, 163, 184, 0.14);
 }
 
 .table-responsive::-webkit-scrollbar {
-  height: 6px;
+  height: 10px;
 }
 .table-responsive::-webkit-scrollbar-track {
-  background: rgba(255, 255, 255, 0.05);
-  border-radius: 3px;
+  background: rgba(148, 163, 184, 0.14);
+  border-radius: 999px;
 }
 .table-responsive::-webkit-scrollbar-thumb {
-  background: rgba(6, 182, 212, 0.4);
-  border-radius: 3px;
+  background: rgba(56, 189, 248, 0.55);
+  border-radius: 999px;
+}
+.table-responsive::-webkit-scrollbar-thumb:hover {
+  background: rgba(56, 189, 248, 0.85);
+}
+
+[data-theme="light"] .table-responsive {
+  scrollbar-color: #64748b #e2e8f0;
+}
+[data-theme="light"] .table-responsive::-webkit-scrollbar-track {
+  background: #e2e8f0;
+  border: 1px solid #cbd5e1;
+}
+[data-theme="light"] .table-responsive::-webkit-scrollbar-thumb {
+  background: #64748b;
+}
+[data-theme="light"] .table-responsive::-webkit-scrollbar-thumb:hover {
+  background: #0284c7;
+}
+
+.horizontal-table-shell {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.table-scroll-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.table-top-scrollbar {
+  width: 100%;
+  min-height: 12px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: auto;
+  scrollbar-color: rgba(56, 189, 248, 0.6) rgba(148, 163, 184, 0.16);
+  padding-bottom: 2px;
+}
+
+.table-top-scrollbar::-webkit-scrollbar {
+  height: 10px;
+}
+
+.table-top-scrollbar::-webkit-scrollbar-track {
+  background: rgba(148, 163, 184, 0.16);
+  border-radius: 999px;
+}
+
+.table-top-scrollbar::-webkit-scrollbar-thumb {
+  background: rgba(56, 189, 248, 0.6);
+  border-radius: 999px;
+}
+
+.table-top-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: rgba(56, 189, 248, 0.9);
+}
+
+[data-theme="light"] .table-top-scrollbar {
+  scrollbar-color: #64748b #e2e8f0;
+}
+
+[data-theme="light"] .table-top-scrollbar::-webkit-scrollbar-track {
+  background: #e2e8f0;
+  border: 1px solid #cbd5e1;
+}
+
+[data-theme="light"] .table-top-scrollbar::-webkit-scrollbar-thumb {
+  background: #64748b;
+}
+
+[data-theme="light"] .table-top-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: #0284c7;
+}
+
+.table-scroll-controls {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.table-scroll-hint {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--accent-cyan, #0284c7);
+}
+
+.table-scroll-arrows {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.table-scroll-arrow-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.16));
+  background: var(--bg-surface-elevated, rgba(30, 41, 59, 0.9));
+  color: var(--text-primary, #f8fafc);
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.1s ease, opacity 0.15s ease;
+}
+
+.table-scroll-arrow-btn:hover:not(:disabled) {
+  border-color: var(--accent-cyan, #0284c7);
+  color: var(--accent-cyan, #0284c7);
+  background: rgba(2, 132, 199, 0.12);
+}
+
+.table-scroll-arrow-btn:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.table-scroll-arrow-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+[data-theme="light"] .table-scroll-arrow-btn {
+  background: #ffffff;
+  border-color: #cbd5e1;
+  color: #0f172a;
+}
+
+[data-theme="light"] .table-scroll-arrow-btn:hover:not(:disabled) {
+  background: #e0f2fe;
+  border-color: #0284c7;
+  color: #0284c7;
+}
+
+.table-interactive-scroll.has-overflow {
+  cursor: grab;
+  outline: none;
+}
+
+.table-interactive-scroll.has-overflow:focus-visible {
+  box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.4);
+}
+
+.table-interactive-scroll.is-dragging,
+.table-interactive-scroll.is-dragging * {
+  cursor: grabbing !important;
+  user-select: none !important;
 }
 
 .table-responsive table {

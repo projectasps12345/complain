@@ -53,22 +53,35 @@ class AIAssistantService {
     for (const d of CANONICAL_30_DEPARTMENTS) {
       if (lower.includes(d.toLowerCase()) || d.toLowerCase().includes(lower)) return d;
     }
-    if (/wildlife|snake|monkey|elephant|forest|timber/i.test(lower)) return 'Forest & Wildlife';
-    if (/animal|stray dog|cattle|veterinary|rabies/i.test(lower)) return 'Animal Resources';
-    if (/police|theft|crime|assault|fir|murder|robbery|snatch/i.test(lower)) return 'Police & Law Enforcement';
-    if (/cyber|upi|otp|phishing|scam|hack/i.test(lower)) return 'Cyber Crime';
-    if (/women|child|harass|stalk|domestic/i.test(lower)) return 'Women & Child Safety';
-    if (/traffic|accident|signal|highway|collision/i.test(lower)) return 'Traffic & Road Safety';
-    if (/road|pothole|asphalt|footpath|pavement/i.test(lower)) return 'Roads & Public Works';
-    if (/drain|sewer|manhole|waterlog/i.test(lower)) return 'Drainage & Sewerage';
-    if (/water|tap|pipeline/i.test(lower)) return 'Water Supply';
-    if (/garbage|waste|trash|bin|dumping/i.test(lower)) return 'Solid Waste Management';
-    if (/streetlight|street light|lamp/i.test(lower)) return 'Street Lighting & Electrical';
-    if (/electric|power|transformer|voltage|wire/i.test(lower)) return 'Electricity & Power';
-    if (/hospital|doctor|medical|clinic|health/i.test(lower)) return 'Health & Hospitals';
-    if (/fire|blaze|flame|cylinder/i.test(lower)) return 'Fire & Emergency Services';
-    if (/flood|cyclone|disaster|storm/i.test(lower)) return 'Disaster Management';
-    if (/pollution|smoke|noise|effluent/i.test(lower)) return 'Environment & Pollution';
+    if (/wildlife|snake|monkey|elephant|forest|timber|poach/i.test(lower)) return 'Forest & Wildlife';
+    if (/animal|stray dog|cattle|veterinary|rabies|cow|livestock/i.test(lower)) return 'Animal Resources';
+    if (/police|theft|crime|assault|fir\b|murder|robbery|snatch|burglary/i.test(lower)) return 'Police & Law Enforcement';
+    if (/cyber|upi|otp|phishing|scam|hack|banking fraud|apk/i.test(lower)) return 'Cyber Crime';
+    if (/women|child|harass|stalk|domestic|eve teasing|molest/i.test(lower)) return 'Women & Child Safety';
+    if (/traffic|accident|signal|highway|collision|zebra crossing|speeding/i.test(lower)) return 'Traffic & Road Safety';
+    if (/road|pothole|asphalt|footpath|pavement|culvert|flyover/i.test(lower)) return 'Roads & Public Works';
+    if (/drain|sewer|manhole|waterlog|gutter|nullah/i.test(lower)) return 'Drainage & Sewerage';
+    if (/drinking water|water supply|tap water|water pipe|pipeline burst|turbid water|tanker/i.test(lower)) return 'Water Supply';
+    if (/garbage|waste|trash|bin|dumping|rubbish|stench/i.test(lower)) return 'Solid Waste Management';
+    if (/streetlight|street light|lamp|streetlamp|dark street/i.test(lower)) return 'Street Lighting & Electrical';
+    if (/electric|power|transformer|voltage|wire|feeder|blackout/i.test(lower)) return 'Electricity & Power';
+    if (/hospital|doctor|medical|clinic|ambulance|ward/i.test(lower)) return 'Health & Hospitals';
+    if (/sanitation|mosquito|dengue|malaria|fogging|toilet|hygiene/i.test(lower)) return 'Public Health & Sanitation';
+    if (/fire|blaze|flame|cylinder|arson/i.test(lower)) return 'Fire & Emergency Services';
+    if (/flood|cyclone|disaster|storm|landslide|earthquake/i.test(lower)) return 'Disaster Management';
+    if (/pollution|smoke|noise|effluent|emission|air quality|loudspeaker/i.test(lower)) return 'Environment & Pollution';
+    if (/park|playground|swing|bench|garden/i.test(lower)) return 'Parks & Public Spaces';
+    if (/building|illegal construction|crack in building|dilapidated|plan sanction/i.test(lower)) return 'Building & Municipal Engineering';
+    if (/land|mutation|parcha|khatian|porcha|demarcation/i.test(lower)) return 'Land & Land Records';
+    if (/housing|slum|urban development|allotment/i.test(lower)) return 'Housing & Urban Development';
+    if (/railway|train|station|level crossing|track/i.test(lower)) return 'Railway-related Public Complaints';
+    if (/bus|transport|auto|rickshaw|ferry|route/i.test(lower)) return 'Public Transport';
+    if (/ration|pds|fair price|wheat|rice|kerosene|food distribution/i.test(lower)) return 'Food & Public Distribution';
+    if (/consumer|overcharg|adulterat|defective product|mrp/i.test(lower)) return 'Consumer Affairs';
+    if (/higher education|college|university|scholarship|hostel/i.test(lower)) return 'Higher Education';
+    if (/school|teacher|midday meal|classroom|education/i.test(lower)) return 'Education – Schools';
+    if (/labour|labor|wage|provident fund|pf\b|employment|worker/i.test(lower)) return 'Labour & Employment';
+    if (/agricultur|crop|farmer|fertilizer|irrigation|seed/i.test(lower)) return 'Agriculture';
     return 'Public Grievance / General Administration';
   }
 
@@ -588,37 +601,73 @@ Evaluate carefully and return the JSON object.`;
 
     const now = Date.now();
     const tryProviders = [];
-    if (process.env.GEMINI_API_KEY) tryProviders.push({ provider: 'gemini', apiKey: process.env.GEMINI_API_KEY });
-    if (process.env.GROQ_API_KEY) tryProviders.push({ provider: 'groq', apiKey: process.env.GROQ_API_KEY });
-    if (process.env.OPENROUTER_API_KEY) tryProviders.push({ provider: 'openrouter', apiKey: process.env.OPENROUTER_API_KEY });
+    if (process.env.GEMINI_API_KEY) {
+      const fastGeminiModel = 'gemini-3.1-flash-lite';
+      tryProviders.push({
+        provider: 'gemini',
+        cooldownKey: `gemini:${this.defaultGeminiModel}`,
+        modelId: this.defaultGeminiModel,
+        apiKey: process.env.GEMINI_API_KEY
+      });
+      if (this.defaultGeminiModel !== fastGeminiModel) {
+        tryProviders.push({
+          provider: 'gemini',
+          cooldownKey: `gemini:${fastGeminiModel}`,
+          modelId: fastGeminiModel,
+          apiKey: process.env.GEMINI_API_KEY
+        });
+      }
+    }
+    if (process.env.GROQ_API_KEY) {
+      tryProviders.push({
+        provider: 'groq',
+        cooldownKey: 'groq',
+        modelId: this.defaultGroqModel,
+        apiKey: process.env.GROQ_API_KEY
+      });
+    }
+    if (process.env.OPENROUTER_API_KEY) {
+      tryProviders.push({
+        provider: 'openrouter',
+        cooldownKey: 'openrouter',
+        modelId: this.defaultOpenRouterModel,
+        apiKey: process.env.OPENROUTER_API_KEY
+      });
+    }
 
     const healthyProviders = tryProviders.filter(
-      cfg => (this.providerCooldownUntil.get(cfg.provider) || 0) <= now
+      cfg => (this.providerCooldownUntil.get(cfg.cooldownKey) || 0) <= now
     );
-    if (healthyProviders.length === 0) return null;
+    const activeProviders = healthyProviders.length > 0 ? healthyProviders : tryProviders;
+    if (activeProviders.length === 0) return null;
+
+    const controllers = new Map();
+    let winnerResolved = false;
 
     const invokeProvider = async (cfg) => {
+      const controller = new AbortController();
+      controllers.set(cfg.cooldownKey, controller);
       try {
         let raw = null;
         let engineLabel = '';
 
         if (cfg.provider === 'gemini') {
-          const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${this.defaultGeminiModel}:generateContent?key=${cfg.apiKey}`;
+          const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${cfg.modelId}:generateContent?key=${cfg.apiKey}`;
           const resp = await axios.post(
             geminiUrl,
             {
               contents: [{ parts: [{ text: `${systemPrompt}\n\n${userPrompt}` }] }],
               generationConfig: { responseMimeType: 'application/json', temperature: 0.1 }
             },
-            { timeout: 3000 }
+            { timeout: 10000, signal: controller.signal }
           );
           raw = resp.data?.candidates?.[0]?.content?.parts?.[0]?.text;
-          engineLabel = `Gemini (${this.defaultGeminiModel})`;
+          engineLabel = `Gemini (${cfg.modelId})`;
         } else {
           const endpoint = cfg.provider === 'openrouter'
             ? 'https://openrouter.ai/api/v1/chat/completions'
             : 'https://api.groq.com/openai/v1/chat/completions';
-          const modelId = cfg.provider === 'openrouter' ? this.defaultOpenRouterModel : this.defaultGroqModel;
+          const modelId = cfg.modelId;
           const resp = await axios.post(
             endpoint,
             {
@@ -628,7 +677,7 @@ Evaluate carefully and return the JSON object.`;
                 { role: 'user', content: userPrompt }
               ],
               temperature: 0.1,
-              max_tokens: 700,
+              max_tokens: 1800,
               response_format: { type: 'json_object' }
             },
             {
@@ -636,7 +685,8 @@ Evaluate carefully and return the JSON object.`;
                 'Content-Type': 'application/json',
                 Authorization: `Bearer ${cfg.apiKey}`
               },
-              timeout: 3000
+              timeout: 9000,
+              signal: controller.signal
             }
           );
           raw = resp.data?.choices?.[0]?.message?.content;
@@ -659,6 +709,13 @@ Evaluate carefully and return the JSON object.`;
               .slice(0, 2)
           : [];
 
+        winnerResolved = true;
+        for (const [k, ctrl] of controllers.entries()) {
+          if (k !== cfg.cooldownKey) {
+            try { ctrl.abort(); } catch (_) {}
+          }
+        }
+
         return {
           department: normDept,
           subcategory: parsed.subcategory || 'General Issue',
@@ -676,19 +733,22 @@ Evaluate carefully and return the JSON object.`;
           engine: engineLabel
         };
       } catch (err) {
-        const statusCode = err.response?.status;
-        if (statusCode && statusCode >= 400 && statusCode < 500) {
-          this.providerCooldownUntil.set(cfg.provider, Date.now() + 5 * 60 * 1000);
-        } else if (/timeout/i.test(String(err.message || ''))) {
-          this.providerCooldownUntil.set(cfg.provider, Date.now() + 15000);
+        if (winnerResolved || err.name === 'CanceledError' || err.code === 'ERR_CANCELED') {
+          throw err;
         }
-        console.warn(`[AIAssistantService] ${cfg.provider} classifier failed:`, err.message);
+        const statusCode = err.response?.status;
+        if (statusCode === 401 || statusCode === 403 || statusCode === 404) {
+          this.providerCooldownUntil.set(cfg.cooldownKey, Date.now() + 2 * 60 * 1000);
+        } else if (statusCode === 429 || /timeout/i.test(String(err.message || ''))) {
+          this.providerCooldownUntil.set(cfg.cooldownKey, Date.now() + 10000);
+        }
+        console.warn(`[AIAssistantService] ${cfg.cooldownKey} classifier failed:`, err.message);
         throw err;
       }
     };
 
     try {
-      return await Promise.any(healthyProviders.map(invokeProvider));
+      return await Promise.any(activeProviders.map(invokeProvider));
     } catch (_) {
       return null;
     }

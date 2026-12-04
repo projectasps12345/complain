@@ -435,9 +435,17 @@ export default function NewComplaint({ setCurrentRoute, setSelectedComplaintId }
     }
   }, [selectedCategory, mlPreview, taxonomy]);
 
+  const mlPreviewRequestIdRef = useRef(0);
+
   // 3. Debounced real-time ML + Multimodal Vision prediction preview as citizen types or attaches evidence
   useEffect(() => {
-    const fallbackVisualText = visualAnalysis?.suggested_description || visualAnalysis?.scene?.description || '';
+    const isUsableVisual = Boolean(
+      visualAnalysis &&
+      !visualAnalysis.is_fallback &&
+      !String(visualAnalysis.analysis_id || '').startsWith('ANL-LOCAL-') &&
+      !String(visualAnalysis.analysis_id || '').startsWith('ANL-PREVIEW-FB-')
+    );
+    const fallbackVisualText = isUsableVisual ? (visualAnalysis?.suggested_description || visualAnalysis?.scene?.description || '') : '';
     const effectiveText = description && description.trim().length >= 5
       ? description
       : (fallbackVisualText.length >= 5 ? fallbackVisualText : '');
@@ -447,13 +455,18 @@ export default function NewComplaint({ setCurrentRoute, setSelectedComplaintId }
       return;
     }
 
-    const visualSeverityStr = typeof visualAnalysis?.visual_severity === 'object'
-      ? visualAnalysis?.visual_severity?.level
-      : visualAnalysis?.visual_severity;
-    const visualCat = visualAnalysis?.incident?.visual_category || visualAnalysis?.category_prediction?.department || visualAnalysis?.predicted_category || null;
-    const visualLabel = visualAnalysis?.detected_incident || visualAnalysis?.incident?.detected_incident || null;
+    const visualSeverityStr = isUsableVisual
+      ? (typeof visualAnalysis?.visual_severity === 'object' ? visualAnalysis?.visual_severity?.level : visualAnalysis?.visual_severity)
+      : null;
+    const visualCat = isUsableVisual
+      ? (visualAnalysis?.incident?.visual_category || visualAnalysis?.category_prediction?.department || visualAnalysis?.predicted_category || null)
+      : null;
+    const visualLabel = isUsableVisual
+      ? (visualAnalysis?.detected_incident || visualAnalysis?.incident?.detected_incident || null)
+      : null;
 
     const timer = setTimeout(async () => {
+      const reqId = ++mlPreviewRequestIdRef.current;
       setPreviewLoading(true);
       try {
         const res = await api.post('/complaints/preview-ml', {
@@ -466,13 +479,15 @@ export default function NewComplaint({ setCurrentRoute, setSelectedComplaintId }
           ward: locationData.ward || locationData.gram_panchayat || 'Ward 1',
           affected_count: affectedCount,
           is_emergency: isEmergency,
+          force_ai_reasoning: activeStep >= 2,
           visual_severity: visualSeverityStr || null,
           visual_category: visualCat,
           visual_label: visualLabel,
-          evidence_consistency: visualAnalysis?.evidence_consistency || visualAnalysis?.evidence_match || 'MATCH',
+          evidence_consistency: isUsableVisual ? (visualAnalysis?.evidence_consistency || visualAnalysis?.evidence_match || 'MATCH') : 'MATCH',
           spam_score: visualAnalysis?.spam_score,
           fraud_risk_level: visualAnalysis?.fraud_risk_level
         });
+        if (reqId !== mlPreviewRequestIdRef.current) return;
         setMlPreview(res.data.preview);
 
         // Auto-detect emergency if ML engine flagged it
@@ -480,14 +495,18 @@ export default function NewComplaint({ setCurrentRoute, setSelectedComplaintId }
           setIsEmergency(true);
         }
       } catch (err) {
-        console.error('Preview error:', err);
+        if (reqId === mlPreviewRequestIdRef.current) {
+          console.error('Preview error:', err);
+        }
       } finally {
-        setPreviewLoading(false);
+        if (reqId === mlPreviewRequestIdRef.current) {
+          setPreviewLoading(false);
+        }
       }
     }, 400);
 
     return () => clearTimeout(timer);
-  }, [title, description, locationData, severity, locationType, affectedCount, isEmergency, visualAnalysis]);
+  }, [title, description, locationData, severity, locationType, affectedCount, isEmergency, visualAnalysis, activeStep]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -530,8 +549,15 @@ export default function NewComplaint({ setCurrentRoute, setSelectedComplaintId }
       formData.append('latitude', locationData.latitude || 22.7230);
       formData.append('longitude', locationData.longitude || 88.4800);
 
-      // Pass Vision AI analysis data, scene description and direct observations if available
-      if (visualAnalysis) {
+      const hasVerifiedVisual = Boolean(
+        visualAnalysis &&
+        !visualAnalysis.is_fallback &&
+        !String(visualAnalysis.analysis_id || '').startsWith('ANL-LOCAL-') &&
+        !String(visualAnalysis.analysis_id || '').startsWith('ANL-PREVIEW-FB-')
+      );
+
+      // Pass Vision AI analysis data, scene description and direct observations only when genuine AI inspection succeeded
+      if (hasVerifiedVisual) {
         const sceneDesc = visualAnalysis.scene?.description || visualAnalysis.scene_description || visualAnalysis.scene_analysis?.scene_description || visualAnalysis.image_overview?.description || '';
         const sceneType = visualAnalysis.scene?.scene_type || visualAnalysis.scene_type || visualAnalysis.scene_analysis?.scene_type || '';
         const directObs = visualAnalysis.evidence?.direct_observations || visualAnalysis.direct_observations || (Array.isArray(visualAnalysis.visual_findings) ? visualAnalysis.visual_findings.map(f => typeof f === 'object' ? f.observation : f) : []);
@@ -542,7 +568,7 @@ export default function NewComplaint({ setCurrentRoute, setSelectedComplaintId }
         formData.append('visual_analysis_data', JSON.stringify(visualAnalysis));
       }
 
-      if (mlPreview && (mlPreview.summary?.primaryDepartment || mlPreview.category_prediction?.category)) {
+      if (mlPreview && mlPreview.summary?.ai_justification?.used && (mlPreview.summary?.primaryDepartment || mlPreview.category_prediction?.category)) {
         formData.append('ml_preview_data', JSON.stringify(mlPreview));
       }
 
@@ -945,6 +971,8 @@ export default function NewComplaint({ setCurrentRoute, setSelectedComplaintId }
                           setSubmitError('');
                           setActiveStep(2);
                           if (description && description.trim().length >= 8 && !mlPreview?.summary?.ai_justification?.used) {
+                            const reqId = ++mlPreviewRequestIdRef.current;
+                            setPreviewLoading(true);
                             api.post('/complaints/preview-ml', {
                               title,
                               text: title ? `${title} — ${description}` : description,
@@ -957,8 +985,14 @@ export default function NewComplaint({ setCurrentRoute, setSelectedComplaintId }
                               is_emergency: isEmergency,
                               force_ai_reasoning: true
                             }).then((res) => {
-                              if (res.data?.preview) setMlPreview(res.data.preview);
-                            }).catch(() => {});
+                              if (reqId === mlPreviewRequestIdRef.current && res.data?.preview) {
+                                setMlPreview(res.data.preview);
+                              }
+                            }).catch(() => {}).finally(() => {
+                              if (reqId === mlPreviewRequestIdRef.current) {
+                                setPreviewLoading(false);
+                              }
+                            });
                           }
                         }}
                         className="btn btn-primary step-nav-btn step-nav-btn-next"
