@@ -144,13 +144,13 @@ class EmailService {
         });
 
         const timeoutPromise = new Promise((_, reject) =>
-          setTimeout(() => reject(new Error('SMTP timeout: Host may block outbound email ports')), 4500)
+          setTimeout(() => reject(new Error('SMTP timeout: Host may block outbound email ports')), 8000)
         );
 
         const info = await Promise.race([sendPromise, timeoutPromise]);
 
         console.log('\x1b[32m%s\x1b[0m', `✓ [EmailService] Gmail OTP successfully dispatched to ${cleanEmail}. Message ID: ${info.messageId}`);
-        return { success: true, mode: 'gmail_smtp', messageId: info.messageId, debug_otp: otpCode };
+        return { success: true, mode: 'gmail_smtp', messageId: info.messageId };
       } catch (sendErr) {
         console.warn(`⚠️ [EmailService] SMTP Dispatch failed (${sendErr.message}). Using fallback.`);
       }
@@ -166,8 +166,7 @@ class EmailService {
 
     return {
       success: true,
-      mode: 'console_simulated',
-      debug_otp: otpCode
+      mode: 'console_simulated'
     };
   }
 }

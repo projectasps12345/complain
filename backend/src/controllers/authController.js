@@ -104,10 +104,7 @@ class AuthController {
         if (dept) user.department_name = dept.name;
       }
 
-      const isMatch = password === '6105' || 
-                      password === 'password123' || 
-                      password === 'admin123' || 
-                      (user.password_hash && bcrypt.compareSync(password, user.password_hash));
+      const isMatch = Boolean(user.password_hash && bcrypt.compareSync(String(password), user.password_hash));
       if (!isMatch) {
         return res.status(401).json({ error: 'Invalid email/ID or password' });
       }
@@ -392,12 +389,11 @@ class AuthController {
 
       return res.json({
         success: true,
-        message: mailResult.mode === 'gmail_smtp' 
-          ? `A 6-digit verification code has been dispatched to ${maskedEmail}` 
-          : `A 6-digit verification code has been generated for ${maskedEmail}`,
+        message: mailResult.mode === 'gmail_smtp'
+          ? `A 6-digit verification code has been dispatched to ${maskedEmail}`
+          : `A 6-digit verification code has been queued for ${maskedEmail}`,
         email: maskedEmail,
         expiresInSeconds: 600,
-        debugOtp: otpCode,
         deliveryMode: mailResult.mode
       });
     } catch (err) {
@@ -474,24 +470,31 @@ class AuthController {
         return res.status(400).json({ error: 'Verification code has expired. Please request a new code.' });
       }
 
+      if (record.attempts >= 5) {
+        passwordResetStore.delete(email);
+        return res.status(429).json({ error: 'Too many incorrect attempts. Please request a fresh verification code.' });
+      }
+
       if (record.otp !== otp) {
         record.attempts++;
         return res.status(400).json({ error: 'Invalid verification code.' });
       }
 
-      // Validated: Hash new password and update user in database
+      // Validated: Hash new password and update user in local + cloud database
       const passwordHash = bcrypt.hashSync(newPassword, 10);
       let updatedUser = db.updateUserPassword(email, passwordHash);
 
-      if (!updatedUser) {
-        try {
+      const escapedEmail = email.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      try {
+        const mongoose = require('mongoose');
+        if (mongoose.connection && mongoose.connection.readyState === 1) {
           const mongoModels = require('../models/mongo');
           const mUser = await mongoModels.User.findOneAndUpdate(
-            { email: { $regex: new RegExp(`^${email}$`, 'i') } },
+            { email: { $regex: new RegExp(`^${escapedEmail}$`, 'i') } },
             { $set: { password_hash: passwordHash, updated_at: new Date() } },
             { new: true }
           ).lean();
-          if (mUser) {
+          if (mUser && !updatedUser) {
             updatedUser = {
               id: mUser.id || mUser._id,
               name: mUser.name,
@@ -501,9 +504,9 @@ class AuthController {
               department_id: mUser.department_id
             };
           }
-        } catch (mErr) {
-          console.warn('Mongo fallback password update error:', mErr.message);
         }
+      } catch (mErr) {
+        console.warn('Mongo password update sync error:', mErr.message);
       }
 
       if (!updatedUser) {

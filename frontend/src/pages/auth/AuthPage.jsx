@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import api from '../../services/api';
 import { 
@@ -22,7 +22,9 @@ import {
   KeyRound, 
   Info,
   Check,
-  Briefcase
+  Briefcase,
+  Clock,
+  RotateCw
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import confetti from 'canvas-confetti';
@@ -369,7 +371,7 @@ const WEST_BENGAL_DISTRICTS = [
 ];
 
 export default function AuthPage({ initialMode = 'signin', setCurrentRoute, onSuccessRoute, authNotice }) {
-  const { login, register, logout } = useAuth();
+  const { login, register, logout, setSession } = useAuth();
   const { isDark } = useTheme();
   const [mode, setMode] = useState(initialMode); // 'signin' or 'signup'
   const [selectedRole, setSelectedRole] = useState('citizen'); // 'citizen', 'officer', 'admin'
@@ -402,26 +404,114 @@ export default function AuthPage({ initialMode = 'signin', setCurrentRoute, onSu
 
   // Forgot Password with Gmail OTP State
   const [forgotEmail, setForgotEmail] = useState('');
-  const [forgotOtp, setForgotOtp] = useState('');
+  const [forgotOtpDigits, setForgotOtpDigits] = useState(['', '', '', '', '', '']);
+  const otpInputRefs = useRef([]);
   const [forgotNewPassword, setForgotNewPassword] = useState('');
   const [forgotConfirmPassword, setForgotConfirmPassword] = useState('');
   const [showForgotNewPassword, setShowForgotNewPassword] = useState(false);
   const [showForgotConfirmPassword, setShowForgotConfirmPassword] = useState(false);
-  const [forgotStep, setForgotStep] = useState('email'); // 'email' or 'otp'
+  const [forgotStep, setForgotStep] = useState('email'); // 'email' | 'otp' | 'password'
   const [forgotMaskedEmail, setForgotMaskedEmail] = useState('');
   const [forgotSuccessMsg, setForgotSuccessMsg] = useState('');
   const [resendCooldown, setResendCooldown] = useState(0);
+  const [otpExpirySeconds, setOtpExpirySeconds] = useState(0);
 
-  // Resend OTP countdown timer
+  const forgotOtp = forgotOtpDigits.join('');
+
+  // Resend OTP cooldown & 10-minute validity countdown timers
   useEffect(() => {
-    let timer;
-    if (resendCooldown > 0) {
-      timer = setTimeout(() => setResendCooldown(resendCooldown - 1), 1000);
-    }
+    if (resendCooldown <= 0 && otpExpirySeconds <= 0) return;
+    const timer = setTimeout(() => {
+      if (resendCooldown > 0) setResendCooldown(prev => prev - 1);
+      if (otpExpirySeconds > 0) setOtpExpirySeconds(prev => prev - 1);
+    }, 1000);
     return () => clearTimeout(timer);
-  }, [resendCooldown]);
+  }, [resendCooldown, otpExpirySeconds]);
 
-  // Handle Send OTP to Gmail
+  const formatCountdown = (totalSeconds) => {
+    const mins = Math.floor(totalSeconds / 60);
+    const secs = totalSeconds % 60;
+    return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  };
+
+  // Focus first OTP box smoothly when entering OTP step
+  useEffect(() => {
+    if (mode === 'forgot-password' && forgotStep === 'otp') {
+      const t = setTimeout(() => {
+        otpInputRefs.current[0]?.focus();
+      }, 150);
+      return () => clearTimeout(t);
+    }
+  }, [mode, forgotStep]);
+
+  const handleOtpDigitChange = (index, rawValue) => {
+    const digitsOnly = String(rawValue || '').replace(/\D/g, '');
+    if (!digitsOnly) {
+      setForgotOtpDigits(prev => {
+        const next = [...prev];
+        next[index] = '';
+        return next;
+      });
+      return;
+    }
+
+    // Support autofill or multi-digit paste inside a single cell
+    if (digitsOnly.length > 1) {
+      const pasted = digitsOnly.slice(0, 6).split('');
+      setForgotOtpDigits(() => {
+        const next = ['', '', '', '', '', ''];
+        pasted.forEach((ch, idx) => {
+          next[idx] = ch;
+        });
+        return next;
+      });
+      const focusIdx = Math.min(5, pasted.length - 1);
+      otpInputRefs.current[focusIdx]?.focus();
+      return;
+    }
+
+    setForgotOtpDigits(prev => {
+      const next = [...prev];
+      next[index] = digitsOnly;
+      return next;
+    });
+    if (index < 5) {
+      otpInputRefs.current[index + 1]?.focus();
+    }
+  };
+
+  const handleOtpKeyDown = (index, e) => {
+    if (e.key === 'Backspace') {
+      if (forgotOtpDigits[index]) {
+        setForgotOtpDigits(prev => {
+          const next = [...prev];
+          next[index] = '';
+          return next;
+        });
+      } else if (index > 0) {
+        otpInputRefs.current[index - 1]?.focus();
+      }
+    } else if (e.key === 'ArrowLeft' && index > 0) {
+      e.preventDefault();
+      otpInputRefs.current[index - 1]?.focus();
+    } else if (e.key === 'ArrowRight' && index < 5) {
+      e.preventDefault();
+      otpInputRefs.current[index + 1]?.focus();
+    }
+  };
+
+  const handleOtpPaste = (e) => {
+    const text = e.clipboardData?.getData('text') || '';
+    const digits = text.replace(/\D/g, '').slice(0, 6);
+    if (!digits) return;
+    e.preventDefault();
+    const chars = digits.split('');
+    setForgotOtpDigits(['', '', '', '', '', ''].map((_, i) => chars[i] || ''));
+    const nextIdx = Math.min(5, chars.length - 1);
+    otpInputRefs.current[Math.max(0, nextIdx)]?.focus();
+  };
+
+  // Handle Send OTP to Gmail (OTP stays strictly in Gmail inbox, never exposed in frontend)
   const handleSendForgotOtp = async (e) => {
     if (e) e.preventDefault();
     const cleanEmail = forgotEmail.trim().toLowerCase();
@@ -436,14 +526,10 @@ export default function AuthPage({ initialMode = 'signin', setCurrentRoute, onSu
     try {
       const res = await api.post('/auth/forgot-password/send-otp', { email: cleanEmail });
       setForgotMaskedEmail(res.data.email || cleanEmail);
+      setForgotOtpDigits(['', '', '', '', '', '']);
       setForgotStep('otp');
       setResendCooldown(60);
-      if (res.data?.debugOtp) {
-        setForgotOtp(res.data.debugOtp);
-        setForgotSuccessMsg(`Verification code sent to ${cleanEmail}. (Code: ${res.data.debugOtp})`);
-      } else {
-        setForgotSuccessMsg(res.data?.message || `Verification code sent to ${cleanEmail}`);
-      }
+      setOtpExpirySeconds(Number(res.data?.expiresInSeconds) || 600);
     } catch (err) {
       setError(err.response?.data?.error || 'Failed to send OTP to your Gmail. Please try again.');
     } finally {
@@ -451,7 +537,33 @@ export default function AuthPage({ initialMode = 'signin', setCurrentRoute, onSu
     }
   };
 
-  // Handle Reset Password with OTP Submit
+  // Handle Verify 6-Digit Gmail OTP before revealing New Password setup
+  const handleVerifyForgotOtp = async (e) => {
+    e.preventDefault();
+    setError('');
+    setForgotSuccessMsg('');
+
+    const cleanOtp = forgotOtp.trim();
+    if (!cleanOtp || cleanOtp.length !== 6) {
+      setError('Please enter all 6 digits of the verification code sent to your Gmail.');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      await api.post('/auth/forgot-password/verify-otp', {
+        email: forgotEmail.trim().toLowerCase(),
+        otp: cleanOtp
+      });
+      setForgotStep('password');
+    } catch (err) {
+      setError(err.response?.data?.error || 'Incorrect or expired verification code. Please check your Gmail and try again.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Handle Reset Password Submit
   const handleResetPasswordSubmit = async (e) => {
     e.preventDefault();
     setError('');
@@ -459,7 +571,8 @@ export default function AuthPage({ initialMode = 'signin', setCurrentRoute, onSu
 
     const cleanOtp = forgotOtp.trim();
     if (!cleanOtp || cleanOtp.length !== 6) {
-      setError('Please enter the 6-digit OTP code sent to your Gmail.');
+      setError('Verification session incomplete. Please verify your 6-digit Gmail OTP.');
+      setForgotStep('otp');
       return;
     }
 
@@ -491,8 +604,12 @@ export default function AuthPage({ initialMode = 'signin', setCurrentRoute, onSu
       } catch (err) {}
 
       if (res.data?.token && res.data?.user) {
-        localStorage.setItem('civic_token', res.data.token);
-        localStorage.setItem('civic_user', JSON.stringify(res.data.user));
+        if (typeof setSession === 'function') {
+          setSession(res.data.token, res.data.user);
+        } else {
+          localStorage.setItem('civic_token', res.data.token);
+          localStorage.setItem('civic_user', JSON.stringify(res.data.user));
+        }
         if (res.data.user.role === 'officer') {
           setCurrentRoute('officer-dashboard');
         } else if (res.data.user.role === 'admin') {
@@ -505,10 +622,18 @@ export default function AuthPage({ initialMode = 'signin', setCurrentRoute, onSu
       } else {
         setForgotSuccessMsg('Password updated successfully! Please sign in with your new password.');
         setMode('signin');
+        setForgotStep('email');
+        setForgotOtpDigits(['', '', '', '', '', '']);
+        setForgotNewPassword('');
+        setForgotConfirmPassword('');
         setSignInPassword('');
       }
     } catch (err) {
-      setError(err.response?.data?.error || 'Failed to reset password. Please check your OTP.');
+      const msg = err.response?.data?.error || 'Failed to reset password. Please try again.';
+      setError(msg);
+      if (/expired|invalid verification/i.test(msg)) {
+        setForgotStep('otp');
+      }
     } finally {
       setLoading(false);
     }
@@ -672,7 +797,7 @@ export default function AuthPage({ initialMode = 'signin', setCurrentRoute, onSu
           }}
         >
           {/* A. Header / Authentication Tabs */}
-          <div className="auth-segmented-tabs" role="tablist" aria-label="Authentication Options">
+          <div className={`auth-segmented-tabs ${mode === 'forgot-password' ? 'has-three-tabs' : ''}`} role="tablist" aria-label="Authentication Options">
             <button
               type="button"
               role="tab"
@@ -680,7 +805,7 @@ export default function AuthPage({ initialMode = 'signin', setCurrentRoute, onSu
               className={`auth-tab-item ${mode === 'signin' ? 'active' : ''}`}
               onClick={() => { setMode('signin'); setError(''); setForgotSuccessMsg(''); }}
             >
-              <LogIn size={16} />
+              <LogIn size={15} />
               <span>Sign In</span>
             </button>
             <button
@@ -690,8 +815,9 @@ export default function AuthPage({ initialMode = 'signin', setCurrentRoute, onSu
               className={`auth-tab-item ${mode === 'signup' ? 'active' : ''}`}
               onClick={() => { setMode('signup'); setError(''); setForgotSuccessMsg(''); }}
             >
-              <UserPlus size={16} />
-              <span>Create Account</span>
+              <UserPlus size={15} />
+              <span className="auth-tab-label-full">Create Account</span>
+              <span className="auth-tab-label-compact">Register</span>
             </button>
             {mode === 'forgot-password' && (
               <button
@@ -699,10 +825,10 @@ export default function AuthPage({ initialMode = 'signin', setCurrentRoute, onSu
                 role="tab"
                 aria-selected={true}
                 className="auth-tab-item active"
-                style={{ color: '#0284c7' }}
               >
-                <KeyRound size={16} />
-                <span>Reset Password</span>
+                <KeyRound size={15} />
+                <span className="auth-tab-label-full">Reset Password</span>
+                <span className="auth-tab-label-compact">Reset</span>
               </button>
             )}
           </div>
@@ -733,7 +859,11 @@ export default function AuthPage({ initialMode = 'signin', setCurrentRoute, onSu
                 ? 'Secure access to your dedicated civic administration workspace.'
                 : (mode === 'signup'
                   ? 'Join the platform to submit civic issues or manage municipal field operations.'
-                  : 'Verify your registered Gmail to receive a one-time secure recovery code.')}
+                  : (forgotStep === 'email'
+                    ? 'Enter your registered Gmail to receive a private 6-digit security code.'
+                    : forgotStep === 'otp'
+                      ? 'Check your Gmail inbox and enter the 6-digit verification code below.'
+                      : 'Choose a strong new password to secure and access your account.'))}
             </p>
           </div>
 
@@ -793,15 +923,15 @@ export default function AuthPage({ initialMode = 'signin', setCurrentRoute, onSu
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -8 }}
                 style={{
-                  background: 'rgba(239, 68, 68, 0.15)',
-                  border: '1px solid rgba(239, 68, 68, 0.35)',
+                  background: isDark ? 'rgba(239, 68, 68, 0.15)' : '#fef2f2',
+                  border: isDark ? '1px solid rgba(239, 68, 68, 0.35)' : '1px solid #fecaca',
                   borderRadius: 'var(--radius-sm, 8px)',
                   padding: '12px 14px',
                   marginBottom: '18px',
                   display: 'flex',
                   alignItems: 'flex-start',
                   gap: '10px',
-                  color: '#fca5a5',
+                  color: isDark ? '#fca5a5' : '#b91c1c',
                   fontSize: '0.85rem',
                   lineHeight: 1.4
                 }}
@@ -994,6 +1124,9 @@ export default function AuthPage({ initialMode = 'signin', setCurrentRoute, onSu
                       setError('');
                       setForgotSuccessMsg('');
                       setForgotStep('email');
+                      setForgotOtpDigits(['', '', '', '', '', '']);
+                      setForgotNewPassword('');
+                      setForgotConfirmPassword('');
                       if (signInEmail && signInEmail.includes('@')) {
                         setForgotEmail(signInEmail);
                       }
@@ -1052,333 +1185,410 @@ export default function AuthPage({ initialMode = 'signin', setCurrentRoute, onSu
           )}
 
           {/* ================= FORGOT PASSWORD MODE ================= */}
-          {mode === 'forgot-password' && (
-            <motion.div
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -10 }}
-            >
-              {forgotStep === 'email' ? (
-                /* Step 1: Request OTP by entering Gmail */
-                <form onSubmit={handleSendForgotOtp}>
-                  <div style={{
-                    background: isDark ? 'rgba(56, 189, 248, 0.08)' : '#f0f9ff',
-                    border: isDark ? '1px solid rgba(56, 189, 248, 0.25)' : '1px solid #bae6fd',
-                    borderRadius: '8px',
-                    padding: '12px 14px',
-                    marginBottom: '16px',
-                    display: 'flex',
-                    alignItems: 'flex-start',
-                    gap: '10px',
-                    fontSize: '0.82rem',
-                    color: isDark ? '#bae6fd' : '#0369a1',
-                    lineHeight: 1.45
-                  }}>
-                    <Info size={18} style={{ flexShrink: 0, marginTop: '2px' }} />
-                    <div>
-                      <strong>Self-Service Account Recovery:</strong> Enter your registered Gmail address below. We will send a secure 6-digit one-time password (OTP) valid for 10 minutes to reset your password.
+          {mode === 'forgot-password' && (() => {
+            const stepIndex = forgotStep === 'email' ? 1 : forgotStep === 'otp' ? 2 : 3;
+            const hasMinLength = forgotNewPassword.length >= 4;
+            const hasRecLength = forgotNewPassword.length >= 8;
+            const hasNumber = /\d/.test(forgotNewPassword);
+            const hasSymbolOrUpper = /[^A-Za-z0-9]/.test(forgotNewPassword) || /[A-Z]/.test(forgotNewPassword);
+            const resetScore = [hasMinLength, hasRecLength, hasNumber, hasSymbolOrUpper].filter(Boolean).length;
+            const resetStrengthMeta = [
+              { label: 'Enter password', color: 'var(--text-muted)' },
+              { label: 'Weak', color: '#ef4444' },
+              { label: 'Fair', color: '#f59e0b' },
+              { label: 'Good', color: '#0ea5e9' },
+              { label: 'Strong', color: '#10b981' }
+            ][forgotNewPassword ? resetScore : 0];
+            const passwordsMatch = Boolean(forgotNewPassword && forgotConfirmPassword && forgotNewPassword === forgotConfirmPassword);
+            const passwordsMismatch = Boolean(forgotConfirmPassword && forgotNewPassword !== forgotConfirmPassword);
+
+            return (
+              <motion.div
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -10 }}
+                className="forgot-recovery-shell"
+              >
+                {/* 3-Step Visual Progress Bar */}
+                <div className="forgot-stepper" role="list" aria-label="Password Reset Steps">
+                  {[
+                    { num: 1, key: 'email', label: 'Gmail' },
+                    { num: 2, key: 'otp', label: 'Verify OTP' },
+                    { num: 3, key: 'password', label: 'New Password' }
+                  ].map((s) => {
+                    const isCompleted = stepIndex > s.num;
+                    const isActive = stepIndex === s.num;
+                    return (
+                      <div
+                        key={s.key}
+                        role="listitem"
+                        className={`forgot-step-pill ${isActive ? 'active' : ''} ${isCompleted ? 'completed' : ''}`}
+                      >
+                        <span className="forgot-step-num">
+                          {isCompleted ? <Check size={12} strokeWidth={3} /> : s.num}
+                        </span>
+                        <span className="forgot-step-text">{s.label}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {forgotStep === 'email' && (
+                  /* Step 1: Request OTP by entering Gmail */
+                  <form onSubmit={handleSendForgotOtp} className="forgot-step-card">
+                    <div className="forgot-info-callout">
+                      <div className="forgot-callout-icon">
+                        <Mail size={18} />
+                      </div>
+                      <div className="forgot-callout-copy">
+                        <strong>Private Gmail Verification</strong>
+                        <p>
+                          We will email a 6-digit security code directly to your Gmail inbox. For your security, the code is never shown on this screen.
+                        </p>
+                      </div>
                     </div>
-                  </div>
 
-                  <div className="form-group" style={{ marginBottom: '16px' }}>
-                    <label htmlFor="forgot-email" className="form-label" style={{ fontSize: '0.82rem', fontWeight: 600 }}>
-                      Registered Gmail / Account Email
-                    </label>
-                    <div className="input-with-icon">
-                      <span className="input-icon-left">
-                        <Mail size={17} />
-                      </span>
-                      <input
-                        id="forgot-email"
-                        name="email"
-                        type="email"
-                        autoComplete="email"
-                        className="form-input"
-                        placeholder="e.g. resident@gmail.com"
-                        required
-                        value={forgotEmail}
-                        onChange={(e) => setForgotEmail(e.target.value)}
-                        style={{ fontSize: '0.88rem' }}
-                      />
+                    <div className="form-group" style={{ marginBottom: '18px' }}>
+                      <label htmlFor="forgot-email" className="form-label" style={{ fontSize: '0.82rem', fontWeight: 600 }}>
+                        Registered Gmail / Account Email
+                      </label>
+                      <div className="input-with-icon">
+                        <span className="input-icon-left">
+                          <Mail size={17} />
+                        </span>
+                        <input
+                          id="forgot-email"
+                          name="email"
+                          type="email"
+                          autoComplete="email"
+                          className="form-input"
+                          placeholder="e.g. resident@gmail.com"
+                          required
+                          value={forgotEmail}
+                          onChange={(e) => setForgotEmail(e.target.value)}
+                          style={{ fontSize: '0.9rem' }}
+                        />
+                      </div>
                     </div>
-                  </div>
 
-                  <button
-                    type="submit"
-                    className="btn btn-primary"
-                    style={{
-                      width: '100%',
-                      height: '46px',
-                      fontSize: '0.92rem',
-                      fontWeight: 700,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: '8px',
-                      background: 'linear-gradient(135deg, #0284c7, #0369a1)'
-                    }}
-                    disabled={loading}
-                  >
-                    {loading ? (
-                      <>
-                        <span className="animate-spin" style={{ display: 'inline-block', width: '16px', height: '16px', border: '2px solid #fff', borderTopColor: 'transparent', borderRadius: '50%' }} />
-                        <span>Sending OTP to Gmail...</span>
-                      </>
-                    ) : (
-                      <>
-                        <Mail size={17} />
-                        <span>Send Verification OTP</span>
-                        <ArrowRight size={17} />
-                      </>
-                    )}
-                  </button>
-
-                  <div style={{ marginTop: '14px', textAlign: 'center' }}>
                     <button
-                      type="button"
-                      onClick={() => { setMode('signin'); setError(''); setForgotSuccessMsg(''); }}
-                      style={{
-                        background: 'none',
-                        border: 'none',
-                        color: 'var(--text-secondary)',
-                        fontSize: '0.82rem',
-                        fontWeight: 600,
-                        cursor: 'pointer',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '6px'
-                      }}
+                      type="submit"
+                      className="btn btn-primary forgot-primary-btn forgot-primary-btn-blue"
+                      disabled={loading}
                     >
-                      <ArrowLeft size={14} />
-                      <span>Back to Sign In</span>
+                      {loading ? (
+                        <>
+                          <span className="animate-spin" style={{ display: 'inline-block', width: '16px', height: '16px', border: '2px solid #fff', borderTopColor: 'transparent', borderRadius: '50%' }} />
+                          <span>Dispatching Code to Gmail...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Mail size={17} />
+                          <span>Send OTP to Gmail</span>
+                          <ArrowRight size={17} />
+                        </>
+                      )}
                     </button>
-                  </div>
-                </form>
-              ) : (
-                /* Step 2: Enter OTP & Set New Password */
-                <form onSubmit={handleResetPasswordSubmit}>
-                  <div style={{
-                    background: isDark ? 'rgba(16, 185, 129, 0.08)' : '#f0fdf4',
-                    border: isDark ? '1px solid rgba(16, 185, 129, 0.25)' : '1px solid #bbf7d0',
-                    borderRadius: '8px',
-                    padding: '12px 14px',
-                    marginBottom: '16px',
-                    fontSize: '0.82rem',
-                    color: isDark ? '#86efac' : '#15803d',
-                    lineHeight: 1.45
-                  }}>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px' }}>
-                      <span style={{ fontWeight: 700 }}>OTP Sent Successfully</span>
+
+                    <div className="forgot-back-row">
                       <button
                         type="button"
-                        onClick={() => { setForgotStep('email'); setError(''); setForgotSuccessMsg(''); }}
-                        style={{
-                          background: 'none',
-                          border: 'none',
-                          color: isDark ? '#38bdf8' : '#0284c7',
-                          fontSize: '0.76rem',
-                          fontWeight: 600,
-                          cursor: 'pointer',
-                          textDecoration: 'underline'
-                        }}
+                        onClick={() => { setMode('signin'); setError(''); setForgotSuccessMsg(''); }}
+                        className="forgot-back-link"
                       >
-                        Change Email
+                        <ArrowLeft size={14} />
+                        <span>Back to Sign In</span>
                       </button>
                     </div>
-                    <div>
-                      A 6-digit verification code was dispatched to <strong>{forgotMaskedEmail || forgotEmail}</strong>. Valid for 10 minutes.
-                    </div>
-                    {forgotOtp && (
-                      <div style={{
-                        marginTop: '8px',
-                        padding: '6px 10px',
-                        background: isDark ? 'rgba(56, 189, 248, 0.15)' : '#e0f2fe',
-                        borderRadius: '6px',
-                        fontSize: '0.8rem',
-                        color: isDark ? '#38bdf8' : '#0369a1',
-                        fontWeight: 600
-                      }}>
-                        ⚡ Instant Verification Code: <strong style={{ letterSpacing: '2px' }}>{forgotOtp}</strong>
-                      </div>
-                    )}
-                  </div>
+                  </form>
+                )}
 
-                  {/* OTP Input */}
-                  <div className="form-group" style={{ marginBottom: '14px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-                      <label htmlFor="forgot-otp" className="form-label" style={{ fontSize: '0.82rem', fontWeight: 600, margin: 0 }}>
-                        Enter 6-Digit Gmail OTP
-                      </label>
-                      {resendCooldown > 0 ? (
-                        <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
-                          Resend in {resendCooldown}s
-                        </span>
-                      ) : (
+                {forgotStep === 'otp' && (
+                  /* Step 2: 6-Box Gmail OTP Verification (Zero OTP Leakage) */
+                  <form onSubmit={handleVerifyForgotOtp} className="forgot-step-card">
+                    <div className="forgot-gmail-banner">
+                      <div className="forgot-gmail-banner-top">
+                        <div className="forgot-gmail-badge">
+                          <CheckCircle2 size={16} />
+                          <span>OTP Dispatched to Gmail</span>
+                        </div>
+                        {otpExpirySeconds > 0 && (
+                          <span className="forgot-expiry-chip">
+                            <Clock size={12} />
+                            <span>{formatCountdown(otpExpirySeconds)}</span>
+                          </span>
+                        )}
+                      </div>
+                      <p className="forgot-gmail-banner-text">
+                        Enter the 6-digit verification code sent to <strong>{forgotMaskedEmail || forgotEmail}</strong>. Check Spam/Promotions if it doesn&apos;t appear in Primary.
+                      </p>
+                      <div className="forgot-gmail-banner-actions">
                         <button
                           type="button"
-                          onClick={handleSendForgotOtp}
-                          disabled={loading}
-                          style={{
-                            background: 'none',
-                            border: 'none',
-                            color: 'var(--accent-cyan)',
-                            fontSize: '0.76rem',
-                            fontWeight: 600,
-                            cursor: 'pointer',
-                            textDecoration: 'underline',
-                            padding: 0
+                          onClick={() => {
+                            setForgotStep('email');
+                            setForgotOtpDigits(['', '', '', '', '', '']);
+                            setError('');
                           }}
+                          className="forgot-inline-link"
                         >
-                          Resend Code
+                          Change Email
                         </button>
-                      )}
+                        {resendCooldown > 0 ? (
+                          <span className="forgot-resend-wait">
+                            Resend available in {resendCooldown}s
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={handleSendForgotOtp}
+                            disabled={loading}
+                            className="forgot-inline-link forgot-resend-btn"
+                          >
+                            <RotateCw size={12} />
+                            <span>Resend Gmail OTP</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
-                    <div className="input-with-icon">
-                      <span className="input-icon-left">
-                        <KeyRound size={17} />
-                      </span>
-                      <input
-                        id="forgot-otp"
-                        name="otp"
-                        type="text"
-                        inputMode="numeric"
-                        maxLength={6}
-                        autoComplete="one-time-code"
-                        className="form-input"
-                        placeholder="••••••"
-                        required
-                        value={forgotOtp}
-                        onChange={(e) => setForgotOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                        style={{
-                          fontSize: '1.2rem',
-                          fontWeight: 700,
-                          letterSpacing: '8px',
-                          textAlign: 'center'
-                        }}
-                      />
+
+                    <div className="form-group" style={{ marginBottom: '18px' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', gap: '8px' }}>
+                        <label htmlFor="forgot-otp-0" className="form-label" style={{ fontSize: '0.82rem', fontWeight: 700, margin: 0 }}>
+                          6-Digit Gmail Verification Code
+                        </label>
+                        {forgotOtp.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setForgotOtpDigits(['', '', '', '', '', '']);
+                              otpInputRefs.current[0]?.focus();
+                            }}
+                            className="forgot-clear-otp-btn"
+                          >
+                            Clear
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="otp-digit-grid" onPaste={handleOtpPaste}>
+                        {forgotOtpDigits.map((digit, idx) => (
+                          <input
+                            key={idx}
+                            id={`forgot-otp-${idx}`}
+                            ref={(el) => { otpInputRefs.current[idx] = el; }}
+                            type="text"
+                            inputMode="numeric"
+                            pattern="[0-9]*"
+                            maxLength={idx === 0 ? 6 : 1}
+                            autoComplete={idx === 0 ? 'one-time-code' : 'off'}
+                            aria-label={`OTP digit ${idx + 1}`}
+                            className={`otp-digit-box ${digit ? 'filled' : ''}`}
+                            value={digit}
+                            onChange={(e) => handleOtpDigitChange(idx, e.target.value)}
+                            onKeyDown={(e) => handleOtpKeyDown(idx, e)}
+                          />
+                        ))}
+                      </div>
                     </div>
-                  </div>
 
-                  {/* New Password Input */}
-                  <div className="form-group" style={{ marginBottom: '12px' }}>
-                    <label htmlFor="forgot-new-password" className="form-label" style={{ fontSize: '0.82rem', fontWeight: 600 }}>
-                      New Password
-                    </label>
-                    <div className="input-with-icon">
-                      <span className="input-icon-left">
-                        <Lock size={17} />
-                      </span>
-                      <input
-                        id="forgot-new-password"
-                        name="new-password"
-                        type={showForgotNewPassword ? 'text' : 'password'}
-                        autoComplete="new-password"
-                        className="form-input"
-                        placeholder="At least 4 characters"
-                        required
-                        value={forgotNewPassword}
-                        onChange={(e) => setForgotNewPassword(e.target.value)}
-                        style={{ paddingRight: '40px', fontSize: '0.88rem' }}
-                      />
-                      <button
-                        type="button"
-                        className="input-action-right"
-                        onClick={() => setShowForgotNewPassword(!showForgotNewPassword)}
-                        aria-label={showForgotNewPassword ? 'Hide password' : 'Show password'}
-                        tabIndex={-1}
-                      >
-                        {showForgotNewPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Confirm New Password Input */}
-                  <div className="form-group" style={{ marginBottom: '16px' }}>
-                    <label htmlFor="forgot-confirm-password" className="form-label" style={{ fontSize: '0.82rem', fontWeight: 600 }}>
-                      Confirm New Password
-                    </label>
-                    <div className="input-with-icon">
-                      <span className="input-icon-left">
-                        <Lock size={17} />
-                      </span>
-                      <input
-                        id="forgot-confirm-password"
-                        name="confirm-password"
-                        type={showForgotConfirmPassword ? 'text' : 'password'}
-                        autoComplete="new-password"
-                        className="form-input"
-                        placeholder="Re-enter your new password"
-                        required
-                        value={forgotConfirmPassword}
-                        onChange={(e) => setForgotConfirmPassword(e.target.value)}
-                        style={{ paddingRight: '40px', fontSize: '0.88rem' }}
-                      />
-                      <button
-                        type="button"
-                        className="input-action-right"
-                        onClick={() => setShowForgotConfirmPassword(!showForgotConfirmPassword)}
-                        aria-label={showForgotConfirmPassword ? 'Hide password' : 'Show password'}
-                        tabIndex={-1}
-                      >
-                        {showForgotConfirmPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Submit Reset Button */}
-                  <button
-                    type="submit"
-                    className="btn btn-primary"
-                    style={{
-                      width: '100%',
-                      height: '46px',
-                      fontSize: '0.92rem',
-                      fontWeight: 700,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: '8px',
-                      background: 'linear-gradient(135deg, #10b981, #059669)'
-                    }}
-                    disabled={loading}
-                  >
-                    {loading ? (
-                      <>
-                        <span className="animate-spin" style={{ display: 'inline-block', width: '16px', height: '16px', border: '2px solid #fff', borderTopColor: 'transparent', borderRadius: '50%' }} />
-                        <span>Resetting Password...</span>
-                      </>
-                    ) : (
-                      <>
-                        <ShieldCheck size={18} />
-                        <span>Verify OTP & Reset Password</span>
-                      </>
-                    )}
-                  </button>
-
-                  <div style={{ marginTop: '14px', textAlign: 'center' }}>
                     <button
-                      type="button"
-                      onClick={() => { setMode('signin'); setError(''); setForgotSuccessMsg(''); }}
-                      style={{
-                        background: 'none',
-                        border: 'none',
-                        color: 'var(--text-secondary)',
-                        fontSize: '0.82rem',
-                        fontWeight: 600,
-                        cursor: 'pointer',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '6px'
-                      }}
+                      type="submit"
+                      className="btn btn-primary forgot-primary-btn forgot-primary-btn-cyan"
+                      disabled={loading || forgotOtp.length !== 6}
                     >
-                      <ArrowLeft size={14} />
-                      <span>Back to Sign In</span>
+                      {loading ? (
+                        <>
+                          <span className="animate-spin" style={{ display: 'inline-block', width: '16px', height: '16px', border: '2px solid #fff', borderTopColor: 'transparent', borderRadius: '50%' }} />
+                          <span>Verifying Code...</span>
+                        </>
+                      ) : (
+                        <>
+                          <ShieldCheck size={18} />
+                          <span>Verify Gmail Code</span>
+                          <ArrowRight size={17} />
+                        </>
+                      )}
                     </button>
-                  </div>
-                </form>
-              )}
-            </motion.div>
-          )}
+
+                    <div className="forgot-back-row">
+                      <button
+                        type="button"
+                        onClick={() => { setForgotStep('email'); setError(''); }}
+                        className="forgot-back-link"
+                      >
+                        <ArrowLeft size={14} />
+                        <span>Use Different Email</span>
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                {forgotStep === 'password' && (
+                  /* Step 3: Set Cool New Password with Strength & Match Indicators */
+                  <form onSubmit={handleResetPasswordSubmit} className="forgot-step-card">
+                    <div className="forgot-verified-banner">
+                      <div className="forgot-verified-icon">
+                        <ShieldCheck size={18} />
+                      </div>
+                      <div style={{ minWidth: 0 }}>
+                        <div className="forgot-verified-title">Gmail Identity Verified</div>
+                        <div className="forgot-verified-sub">
+                          Create a new password for <strong>{forgotMaskedEmail || forgotEmail}</strong>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="forgot-new-password-panel">
+                      {/* New Password Input */}
+                      <div className="form-group" style={{ marginBottom: '12px' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                          <label htmlFor="forgot-new-password" className="form-label" style={{ fontSize: '0.82rem', fontWeight: 700, margin: 0 }}>
+                            New Password
+                          </label>
+                          {forgotNewPassword && (
+                            <span style={{ fontSize: '0.74rem', fontWeight: 700, color: resetStrengthMeta.color }}>
+                              {resetStrengthMeta.label}
+                            </span>
+                          )}
+                        </div>
+                        <div className="input-with-icon">
+                          <span className="input-icon-left">
+                            <Lock size={17} />
+                          </span>
+                          <input
+                            id="forgot-new-password"
+                            name="new-password"
+                            type={showForgotNewPassword ? 'text' : 'password'}
+                            autoComplete="new-password"
+                            className="form-input"
+                            placeholder="Create strong new password"
+                            required
+                            value={forgotNewPassword}
+                            onChange={(e) => setForgotNewPassword(e.target.value)}
+                            style={{ paddingRight: '42px', fontSize: '0.9rem' }}
+                          />
+                          <button
+                            type="button"
+                            className="input-action-right"
+                            onClick={() => setShowForgotNewPassword(!showForgotNewPassword)}
+                            aria-label={showForgotNewPassword ? 'Hide password' : 'Show password'}
+                            tabIndex={-1}
+                          >
+                            {showForgotNewPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                          </button>
+                        </div>
+
+                        {/* 4-Bar Animated Password Strength Meter */}
+                        <div className="pw-strength-meter" aria-hidden="true">
+                          {[1, 2, 3, 4].map((level) => (
+                            <span
+                              key={level}
+                              className="pw-strength-bar"
+                              style={{
+                                background: forgotNewPassword && resetScore >= level
+                                  ? resetStrengthMeta.color
+                                  : undefined
+                              }}
+                            />
+                          ))}
+                        </div>
+
+                        {/* Requirement Checklist Pills */}
+                        <div className="pw-req-pills">
+                          {[
+                            { ok: hasMinLength, label: '4+ chars (min)' },
+                            { ok: hasRecLength, label: '8+ chars' },
+                            { ok: hasNumber, label: 'Number' },
+                            { ok: hasSymbolOrUpper, label: 'A-Z / Symbol' }
+                          ].map((req) => (
+                            <span key={req.label} className={`pw-req-pill ${req.ok ? 'met' : ''}`}>
+                              {req.ok && <Check size={11} strokeWidth={3} />}
+                              <span>{req.label}</span>
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* Confirm New Password Input */}
+                      <div className="form-group" style={{ marginBottom: '4px' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px', gap: '8px' }}>
+                          <label htmlFor="forgot-confirm-password" className="form-label" style={{ fontSize: '0.82rem', fontWeight: 700, margin: 0 }}>
+                            Confirm New Password
+                          </label>
+                          {passwordsMatch && (
+                            <span className="pw-match-badge match">
+                              <Check size={12} strokeWidth={3} /> Passwords match
+                            </span>
+                          )}
+                          {passwordsMismatch && (
+                            <span className="pw-match-badge mismatch">
+                              Passwords do not match
+                            </span>
+                          )}
+                        </div>
+                        <div className="input-with-icon">
+                          <span className="input-icon-left">
+                            <Lock size={17} />
+                          </span>
+                          <input
+                            id="forgot-confirm-password"
+                            name="confirm-password"
+                            type={showForgotConfirmPassword ? 'text' : 'password'}
+                            autoComplete="new-password"
+                            className={`form-input ${passwordsMatch ? 'input-match-ok' : passwordsMismatch ? 'input-match-err' : ''}`}
+                            placeholder="Re-enter your new password"
+                            required
+                            value={forgotConfirmPassword}
+                            onChange={(e) => setForgotConfirmPassword(e.target.value)}
+                            style={{ paddingRight: '42px', fontSize: '0.9rem' }}
+                          />
+                          <button
+                            type="button"
+                            className="input-action-right"
+                            onClick={() => setShowForgotConfirmPassword(!showForgotConfirmPassword)}
+                            aria-label={showForgotConfirmPassword ? 'Hide password' : 'Show password'}
+                            tabIndex={-1}
+                          >
+                            {showForgotConfirmPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <button
+                      type="submit"
+                      className="btn btn-primary forgot-primary-btn forgot-primary-btn-emerald"
+                      disabled={loading || !hasMinLength || !passwordsMatch}
+                    >
+                      {loading ? (
+                        <>
+                          <span className="animate-spin" style={{ display: 'inline-block', width: '16px', height: '16px', border: '2px solid #fff', borderTopColor: 'transparent', borderRadius: '50%' }} />
+                          <span>Updating Password...</span>
+                        </>
+                      ) : (
+                        <>
+                          <ShieldCheck size={18} />
+                          <span>Update Password & Sign In</span>
+                        </>
+                      )}
+                    </button>
+
+                    <div className="forgot-back-row">
+                      <button
+                        type="button"
+                        onClick={() => { setMode('signin'); setError(''); setForgotSuccessMsg(''); }}
+                        className="forgot-back-link"
+                      >
+                        <ArrowLeft size={14} />
+                        <span>Back to Sign In</span>
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </motion.div>
+            );
+          })()}
 
           {/* ================= SIGN UP MODE ================= */}
           {mode === 'signup' && (

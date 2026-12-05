@@ -129,7 +129,7 @@ class RelationalStorage {
       this._loaded = true;
       try {
         this._lastLoadedMtimeMs = fs.statSync(DB_FILE).mtimeMs;
-      } catch (_) {}
+      } catch (_) { }
     } catch (e) {
       console.error('Error saving database file:', e);
     }
@@ -1150,9 +1150,9 @@ class RelationalStorage {
       const mongoose = require('mongoose');
       if (mongoose.connection.readyState === 1) {
         const mongoModels = require('./mongo');
-        mongoModels.User?.deleteOne({ id: uid }).catch(() => {});
-        mongoModels.Feedback?.deleteMany({ citizen_id: uid }).catch(() => {});
-        mongoModels.Notification?.deleteMany({ user_id: uid }).catch(() => {});
+        mongoModels.User?.deleteOne({ id: uid }).catch(() => { });
+        mongoModels.Feedback?.deleteMany({ citizen_id: uid }).catch(() => { });
+        mongoModels.Notification?.deleteMany({ user_id: uid }).catch(() => { });
       }
     } catch (_) {
       // silent catch when MongoDB is unavailable
@@ -1168,15 +1168,23 @@ class RelationalStorage {
   updateUserPassword(idOrEmail, newPasswordHash) {
     this.load();
     const isNum = typeof idOrEmail === 'number' || /^\d+$/.test(String(idOrEmail));
-    const user = this.data.users.find(u =>
-      isNum ? Number(u.id) === Number(idOrEmail) : (u.email && u.email.toLowerCase() === String(idOrEmail).toLowerCase().trim())
+    const matches = (u) => (
+      isNum
+        ? Number(u.id) === Number(idOrEmail)
+        : (u.email && u.email.toLowerCase().trim() === String(idOrEmail).toLowerCase().trim())
     );
-    if (!user) return null;
-    user.password_hash = newPasswordHash;
-    user.updated_at = new Date().toISOString();
+    const matchingUsers = this.data.users.filter(matches);
+    if (matchingUsers.length === 0) return null;
+    const now = new Date().toISOString();
+    for (const user of matchingUsers) {
+      user.password_hash = newPasswordHash;
+      user.updated_at = now;
+    }
     this.save();
-    this.pushToMongo('User', { id: user.id }, user);
-    return user;
+    for (const user of matchingUsers) {
+      this.pushToMongo('User', { id: user.id }, user);
+    }
+    return matchingUsers[0];
   }
 
   triageComplaint(id, triageData = {}) {

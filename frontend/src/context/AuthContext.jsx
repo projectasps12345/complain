@@ -57,6 +57,13 @@ export const AuthProvider = ({ children }) => {
     return userData;
   };
 
+  const setSession = (jwtToken, userData) => {
+    localStorage.setItem('civic_token', jwtToken);
+    localStorage.setItem('civic_user', JSON.stringify(userData));
+    setToken(jwtToken);
+    setUser(userData);
+  };
+
   const quickDemoLogin = async (roleType) => {
     let email = 'citizen@demo.com';
     if (roleType === 'officer') email = 'officer.pwd@demo.com';
@@ -72,7 +79,7 @@ export const AuthProvider = ({ children }) => {
   };
 
   return (
-    <AuthContext.Provider value={{ user, token, loading, login, register, logout, quickDemoLogin }}>
+    <AuthContext.Provider value={{ user, token, loading, login, register, logout, quickDemoLogin, setSession }}>
       {children}
     </AuthContext.Provider>
   );
