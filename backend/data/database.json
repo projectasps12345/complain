@@ -787,13 +787,13 @@
       "id": 100,
       "name": "Municipal Administrator",
       "email": "admin@demo.com",
-      "password_hash": "$2b$10$bwzOgwK.PxZxbn3qO8mbL.ZY0N7abawcSTIkWA8DEy5nXUY6LJWeS",
+      "password_hash": "$2b$10$IrIlFt6cxYDPxLuWMqvwm.Zyxrj5Y4gf6s9wi.4B5j7mcavwyqpYO",
       "role": "admin",
       "phone": "+91 98765 43210",
       "department_id": null,
       "ward": "Ward 1",
       "created_at": "2026-09-19T21:21:49.423Z",
-      "updated_at": "2026-12-04T10:52:30.713Z",
+      "updated_at": "2026-12-05T09:39:19.703Z",
       "__v": 0,
       "officer_id": "ADMIN-HQ-001",
       "isDemoAccount": true,
@@ -1231,7 +1231,7 @@
       "name": "Inspector Rajesh Verma",
       "email": "demo.pol@civicpulse.gov.in",
       "officer_id": "DEMO-POL-001",
-      "password_hash": "$2b$10$34QS6YvDeXYfW0f1iGHgc.wFg5pMg0Fv6NUAxIa8og1UdcOKWyNXq",
+      "password_hash": "$2b$10$s/tDaD8PtptbMfQ7ZkNfpOjwqKPFqNgbRrr5bMtF.5SZKL6nBQi1.",
       "role": "officer",
       "phone": "+91 98300 10001",
       "ward": "West Bengal State Jurisdiction",
@@ -1241,14 +1241,14 @@
       "accountStatus": "Active",
       "category": "Police & Law Enforcement",
       "created_at": "2026-12-04T10:52:30.802Z",
-      "updated_at": "2026-12-04T10:52:30.802Z"
+      "updated_at": "2026-12-05T09:39:19.773Z"
     },
     {
       "id": 281,
       "name": "Inspector Meera Sen",
       "email": "demo.cyb@civicpulse.gov.in",
       "officer_id": "DEMO-CYB-002",
-      "password_hash": "$2b$10$JXTBvbDAHPsu1pE5YSh8yOoA8fBZPVTOe.OX0dzlYl9WFzHBI2inK",
+      "password_hash": "$2b$10$ETnnMj.dmXg25LEwP5wBo.cQH855ZSd6TpiDllJ6hlIFDO1hj9PCi",
       "role": "officer",
       "phone": "+91 98300 10002",
       "ward": "West Bengal State Jurisdiction",
@@ -1258,14 +1258,14 @@
       "accountStatus": "Active",
       "category": "Cyber Crime",
       "created_at": "2026-12-04T10:52:30.876Z",
-      "updated_at": "2026-12-04T10:52:30.876Z"
+      "updated_at": "2026-12-05T09:39:19.843Z"
     },
     {
       "id": 282,
       "name": "Officer Ananya Roy",
       "email": "demo.wcs@civicpulse.gov.in",
       "officer_id": "DEMO-WCS-003",
-      "password_hash": "$2b$10$z9k.gxwtuOnWgUsVNBSrte.nvvZ/bDlRkY2BjKSJaRl5FxmcHdJ/a",
+      "password_hash": "$2b$10$9fm1HPCzaa2VGcdqIKoBR.q/TjiD8gBmUwN7/OCEGg4Pj1L2v.W0u",
       "role": "officer",
       "phone": "+91 98300 10003",
       "ward": "West Bengal State Jurisdiction",
@@ -1275,14 +1275,14 @@
       "accountStatus": "Active",
       "category": "Women & Child Safety",
       "created_at": "2026-12-04T10:52:30.964Z",
-      "updated_at": "2026-12-04T10:52:30.964Z"
+      "updated_at": "2026-12-05T09:39:19.914Z"
     },
     {
       "id": 283,
       "name": "Inspector Vikram Singh",
       "email": "demo.trf@civicpulse.gov.in",
       "officer_id": "DEMO-TRF-004",
-      "password_hash": "$2b$10$g9FPczEsf8haeLuP5FGCjeGwe0GIEvBGY7VDrwBMl6CBYad6qpOP.",
+      "password_hash": "$2b$10$h/fpS/tCibn/wXVMm3FOceW.FoZJ7r9uz20OBo4DeLADNRhmhRzRG",
       "role": "officer",
       "phone": "+91 98300 10004",
       "ward": "West Bengal State Jurisdiction",
@@ -1292,14 +1292,14 @@
       "accountStatus": "Active",
       "category": "Traffic & Road Safety",
       "created_at": "2026-12-04T10:52:31.051Z",
-      "updated_at": "2026-12-04T10:52:31.051Z"
+      "updated_at": "2026-12-05T09:39:19.981Z"
     },
     {
       "id": 284,
       "name": "Dr. Alok Mukherjee",
       "email": "demo.rpw@civicpulse.gov.in",
       "officer_id": "DEMO-RPW-005",
-      "password_hash": "$2b$10$YV4c9SV3ZZQQFfN4jnphEOawNEo6rOVnPnG7OVJIu4xghqIK5gC56",
+      "password_hash": "$2b$10$vHqtN/.WDefjUfo0z1NnYu80s5bZcle9DNR1eeFKF4gHHvyqSyPsS",
       "role": "officer",
       "phone": "+91 98300 10005",
       "ward": "West Bengal State Jurisdiction",
@@ -1309,14 +1309,14 @@
       "accountStatus": "Active",
       "category": "Roads & Public Works",
       "created_at": "2026-12-04T10:52:31.142Z",
-      "updated_at": "2026-12-04T10:52:31.142Z"
+      "updated_at": "2026-12-05T09:39:20.051Z"
     },
     {
       "id": 285,
       "name": "Er. Subrata Pal",
       "email": "demo.drn@civicpulse.gov.in",
       "officer_id": "DEMO-DRN-006",
-      "password_hash": "$2b$10$mn4/jQ6uXUUVlo6oX98oXuq/u3JbRCMYM5E/3Cixv8UR1wn0b2Z6e",
+      "password_hash": "$2b$10$FFBQo1rxLOEFGblBis3Cju9syPN8qW/yk7PyW32eYGCDzFQvAatcm",
       "role": "officer",
       "phone": "+91 98300 10006",
       "ward": "West Bengal State Jurisdiction",
@@ -1326,14 +1326,14 @@
       "accountStatus": "Active",
       "category": "Drainage & Sewerage",
       "created_at": "2026-12-04T10:52:31.213Z",
-      "updated_at": "2026-12-04T10:52:31.213Z"
+      "updated_at": "2026-12-05T09:39:20.117Z"
     },
     {
       "id": 286,
       "name": "Er. Debasis Das",
       "email": "demo.wtr@civicpulse.gov.in",
       "officer_id": "DEMO-WTR-007",
-      "password_hash": "$2b$10$LZoMzlkeJd5FKbmDxU4cpO0YMRJ/QBVbOBuXlTXheAYXt.Evuc0be",
+      "password_hash": "$2b$10$OwQZneqkuEnBWQbnYW1.W.voRMkJ.SkOuhaweDq8FPSk1QMWjvj/u",
       "role": "officer",
       "phone": "+91 98300 10007",
       "ward": "West Bengal State Jurisdiction",
@@ -1343,14 +1343,14 @@
       "accountStatus": "Active",
       "category": "Water Supply",
       "created_at": "2026-12-04T10:52:31.295Z",
-      "updated_at": "2026-12-04T10:52:31.295Z"
+      "updated_at": "2026-12-05T09:39:20.218Z"
     },
     {
       "id": 287,
       "name": "Officer Sunita Banerjee",
       "email": "demo.swm@civicpulse.gov.in",
       "officer_id": "DEMO-SWM-008",
-      "password_hash": "$2b$10$C7xx0LjLTUhixgmjTmkbQ.A8IY74tIi7ECFgGbiWC1nkYFsSpsjZu",
+      "password_hash": "$2b$10$jwZL04TLG58lPy0v2s1rvOGTCP5wgjL4dDTGRnvjVWjXdKyn6lNFW",
       "role": "officer",
       "phone": "+91 98300 10008",
       "ward": "West Bengal State Jurisdiction",
@@ -1360,14 +1360,14 @@
       "accountStatus": "Active",
       "category": "Solid Waste Management",
       "created_at": "2026-12-04T10:52:31.387Z",
-      "updated_at": "2026-12-04T10:52:31.387Z"
+      "updated_at": "2026-12-05T09:39:20.285Z"
     },
     {
       "id": 288,
       "name": "Er. Rajesh Roy",
       "email": "demo.sle@civicpulse.gov.in",
       "officer_id": "DEMO-SLE-009",
-      "password_hash": "$2b$10$PFFcAGuPbuuKtNCGV0NQIOpCOiBzUrg5x/o7.n.x2t9hQHO253pee",
+      "password_hash": "$2b$10$XovOzIJLGDhZFHsV0pZPA..T8Z.djRMdzfZ77/jhd9Z2gmEJ1LEC2",
       "role": "officer",
       "phone": "+91 98300 10009",
       "ward": "West Bengal State Jurisdiction",
@@ -1377,14 +1377,14 @@
       "accountStatus": "Active",
       "category": "Street Lighting & Electrical",
       "created_at": "2026-12-04T10:52:31.466Z",
-      "updated_at": "2026-12-04T10:52:31.466Z"
+      "updated_at": "2026-12-05T09:39:20.352Z"
     },
     {
       "id": 289,
       "name": "Dr. Manoj Mondal",
       "email": "demo.phs@civicpulse.gov.in",
       "officer_id": "DEMO-PHS-010",
-      "password_hash": "$2b$10$zqIl5mJutjuuMOEVecutJ.Foqg.zdScleWYppM8Bbp2o1I.GOZirC",
+      "password_hash": "$2b$10$pCrjGEMGuEekbj8Z.S60/ubJK7NGV.nQMziOt9vZ1vyEr2MuKCEWe",
       "role": "officer",
       "phone": "+91 98300 10010",
       "ward": "West Bengal State Jurisdiction",
@@ -1394,14 +1394,14 @@
       "accountStatus": "Active",
       "category": "Public Health & Sanitation",
       "created_at": "2026-12-04T10:52:31.561Z",
-      "updated_at": "2026-12-04T10:52:31.561Z"
+      "updated_at": "2026-12-05T09:39:20.418Z"
     },
     {
       "id": 290,
       "name": "CFO S. K. Bose",
       "email": "demo.fes@civicpulse.gov.in",
       "officer_id": "DEMO-FES-011",
-      "password_hash": "$2b$10$Aajc.Kdsv1rxKbTCyWTZleW6Fnnx02Bttj1Amq1hfmlCurho4aAq6",
+      "password_hash": "$2b$10$HXMsMjcc3MrQXFOERKCcn.wUO1O8R2ZPLURb7F0/wqd44dXrt/6Am",
       "role": "officer",
       "phone": "+91 98300 10011",
       "ward": "West Bengal State Jurisdiction",
@@ -1411,14 +1411,14 @@
       "accountStatus": "Active",
       "category": "Fire & Emergency Services",
       "created_at": "2026-12-04T10:52:31.654Z",
-      "updated_at": "2026-12-04T10:52:31.654Z"
+      "updated_at": "2026-12-05T09:39:20.484Z"
     },
     {
       "id": 291,
       "name": "Officer Pradip Nandi",
       "email": "demo.dsm@civicpulse.gov.in",
       "officer_id": "DEMO-DSM-012",
-      "password_hash": "$2b$10$h7kOgVBYFCW7OFfuuUQyTedbtIeT3W0BOO3gQBVJGEA/aQHn6uJsq",
+      "password_hash": "$2b$10$JhXMCyt8iF7fB1ma9WxlpePpEhVvYOoU3s1emAe9X87BJKMKvWEBG",
       "role": "officer",
       "phone": "+91 98300 10012",
       "ward": "West Bengal State Jurisdiction",
@@ -1428,14 +1428,14 @@
       "accountStatus": "Active",
       "category": "Disaster Management",
       "created_at": "2026-12-04T10:52:31.747Z",
-      "updated_at": "2026-12-04T10:52:31.747Z"
+      "updated_at": "2026-12-05T09:39:20.551Z"
     },
     {
       "id": 292,
       "name": "Dr. Sharmistha Guha",
       "email": "demo.env@civicpulse.gov.in",
       "officer_id": "DEMO-ENV-013",
-      "password_hash": "$2b$10$fXNWkABcMX5Vg.vPMX.RaO3K15uTn7He8PQ8/pYNqdyQ/Q0LOxKZS",
+      "password_hash": "$2b$10$wkb175G3Wi5m7n9ayznN8.i8bGssDl6fwuuOoqYGbSGbJfk9lJlaW",
       "role": "officer",
       "phone": "+91 98300 10013",
       "ward": "West Bengal State Jurisdiction",
@@ -1445,14 +1445,14 @@
       "accountStatus": "Active",
       "category": "Environment & Pollution",
       "created_at": "2026-12-04T10:52:31.833Z",
-      "updated_at": "2026-12-04T10:52:31.833Z"
+      "updated_at": "2026-12-05T09:39:20.617Z"
     },
     {
       "id": 293,
       "name": "Officer Ritu Sen",
       "email": "demo.pps@civicpulse.gov.in",
       "officer_id": "DEMO-PPS-014",
-      "password_hash": "$2b$10$YDVO8B6IJpSi8ZkodIqFRuVklLiMPAlnvEar5TLUKs0TAY.o2hqk.",
+      "password_hash": "$2b$10$LUwVJnv8Oxy6Lpz1Q.tvpuJp2gggadW4gNDkuvkRb3LFTihNajB8G",
       "role": "officer",
       "phone": "+91 98300 10014",
       "ward": "West Bengal State Jurisdiction",
@@ -1462,14 +1462,14 @@
       "accountStatus": "Active",
       "category": "Parks & Public Spaces",
       "created_at": "2026-12-04T10:52:31.926Z",
-      "updated_at": "2026-12-04T10:52:31.926Z"
+      "updated_at": "2026-12-05T09:39:20.684Z"
     },
     {
       "id": 294,
       "name": "Er. Tanmoy Dutta",
       "email": "demo.bme@civicpulse.gov.in",
       "officer_id": "DEMO-BME-015",
-      "password_hash": "$2b$10$MYZxzvq1NmfIAfJgH39oIelQbhD4Z9D83sdsENXquSWvRmztOvH..",
+      "password_hash": "$2b$10$TQ1a6LkLyOKVctD6J./1C.l1.YEj1ut3BlWc37/PV0bUX.pXudzOO",
       "role": "officer",
       "phone": "+91 98300 10015",
       "ward": "West Bengal State Jurisdiction",
@@ -1479,14 +1479,14 @@
       "accountStatus": "Active",
       "category": "Building & Municipal Engineering",
       "created_at": "2026-12-04T10:52:31.998Z",
-      "updated_at": "2026-12-04T10:52:31.998Z"
+      "updated_at": "2026-12-05T09:39:20.750Z"
     },
     {
       "id": 295,
       "name": "Officer Bikas Chatterjee",
       "email": "demo.llr@civicpulse.gov.in",
       "officer_id": "DEMO-LLR-016",
-      "password_hash": "$2b$10$M27mNX73LSLALbHqbHI3T.ASJwolLZlWLdHEwIQsKUVJztENvavga",
+      "password_hash": "$2b$10$hnmhfInEMbF5qUVPA03rhufLijf2I.aYg3PS7baiqJV6MNC78t6bG",
       "role": "officer",
       "phone": "+91 98300 10016",
       "ward": "West Bengal State Jurisdiction",
@@ -1496,14 +1496,14 @@
       "accountStatus": "Active",
       "category": "Land & Land Records",
       "created_at": "2026-12-04T10:52:32.065Z",
-      "updated_at": "2026-12-04T10:52:32.065Z"
+      "updated_at": "2026-12-05T09:39:20.818Z"
     },
     {
       "id": 296,
       "name": "Er. Nilanjan Ghosh",
       "email": "demo.hud@civicpulse.gov.in",
       "officer_id": "DEMO-HUD-017",
-      "password_hash": "$2b$10$546JeTN3VfR31NvCG.J5x.VRQatT/A2qDxytwbxIlFDbEeNxFKEY2",
+      "password_hash": "$2b$10$OS.JFDvcLmx8mWrswWrAfuH4cg0TK1uUDu7fyobOj1Rd51hJDNR.i",
       "role": "officer",
       "phone": "+91 98300 10017",
       "ward": "West Bengal State Jurisdiction",
@@ -1513,14 +1513,14 @@
       "accountStatus": "Active",
       "category": "Housing & Urban Development",
       "created_at": "2026-12-04T10:52:32.139Z",
-      "updated_at": "2026-12-04T10:52:32.139Z"
+      "updated_at": "2026-12-05T09:39:20.884Z"
     },
     {
       "id": 297,
       "name": "Er. Amitava Ghosh",
       "email": "demo.elp@civicpulse.gov.in",
       "officer_id": "DEMO-ELP-018",
-      "password_hash": "$2b$10$31yMuWcUGCoPj0133qLdGOWnfXywowxwe4PG.4mQNsmDXma4lUbFq",
+      "password_hash": "$2b$10$vT.UwsJiuCIrNZgOZluPc.HDGL31MD0HpQtYi3YLCwITLG/VgfWb.",
       "role": "officer",
       "phone": "+91 98300 10018",
       "ward": "West Bengal State Jurisdiction",
@@ -1530,14 +1530,14 @@
       "accountStatus": "Active",
       "category": "Electricity & Power",
       "created_at": "2026-12-04T10:52:32.206Z",
-      "updated_at": "2026-12-04T10:52:32.206Z"
+      "updated_at": "2026-12-05T09:39:20.950Z"
     },
     {
       "id": 298,
       "name": "Director Amitabha Basu",
       "email": "demo.ptr@civicpulse.gov.in",
       "officer_id": "DEMO-PTR-019",
-      "password_hash": "$2b$10$ReGCRe6mLFTQG7MmrA487.w7NxnKUz/o2/ynsGwnoWCAOOzZYzyFm",
+      "password_hash": "$2b$10$LnYO7ET8Cg7FBrjHk5znZuawPZAIsjl2z//pRga/CJzieXuoi/E1C",
       "role": "officer",
       "phone": "+91 98300 10019",
       "ward": "West Bengal State Jurisdiction",
@@ -1547,14 +1547,14 @@
       "accountStatus": "Active",
       "category": "Public Transport",
       "created_at": "2026-12-04T10:52:32.279Z",
-      "updated_at": "2026-12-04T10:52:32.279Z"
+      "updated_at": "2026-12-05T09:39:21.016Z"
     },
     {
       "id": 299,
       "name": "Liaison Officer Kalyan Das",
       "email": "demo.rlw@civicpulse.gov.in",
       "officer_id": "DEMO-RLW-020",
-      "password_hash": "$2b$10$8LKkjFvxsbQjmz0Hyw.GvulqMuyO5NAI3oS2KtNgKztQcyVCtjXCq",
+      "password_hash": "$2b$10$tZl6kmXfvORExeBOb0HRiu9ZtWzXYqoka3fiR4Xf.Yab1pMu5ztNO",
       "role": "officer",
       "phone": "+91 98300 10020",
       "ward": "West Bengal State Jurisdiction",
@@ -1564,14 +1564,14 @@
       "accountStatus": "Active",
       "category": "Railway-related Public Complaints",
       "created_at": "2026-12-04T10:52:32.350Z",
-      "updated_at": "2026-12-04T10:52:32.350Z"
+      "updated_at": "2026-12-05T09:39:21.082Z"
     },
     {
       "id": 300,
       "name": "Dr. Arunima Sanyal",
       "email": "demo.hlh@civicpulse.gov.in",
       "officer_id": "DEMO-HLH-021",
-      "password_hash": "$2b$10$hXzybmBxJC4NrjNUDcFJ4.Bp18HwMzOfxSRvcaNgrN1pP/DCG1nZa",
+      "password_hash": "$2b$10$SnyVY0HkBD8PkOExFN9bKuc8777sXv0BGeCjJJESjk6w309PjMPf.",
       "role": "officer",
       "phone": "+91 98300 10021",
       "ward": "West Bengal State Jurisdiction",
@@ -1581,14 +1581,14 @@
       "accountStatus": "Active",
       "category": "Health & Hospitals",
       "created_at": "2026-12-04T10:52:32.439Z",
-      "updated_at": "2026-12-04T10:52:32.439Z"
+      "updated_at": "2026-12-05T09:39:21.149Z"
     },
     {
       "id": 301,
       "name": "Officer Soumen Barik",
       "email": "demo.fpd@civicpulse.gov.in",
       "officer_id": "DEMO-FPD-022",
-      "password_hash": "$2b$10$dX5reYBMZFsRXqN4nu320e5DGMS3bBC6FxrLawPrLtYfG6UP0G/ke",
+      "password_hash": "$2b$10$Vjz.UUbo8GG6r/yTKom3J.nEI3H5jsXHnq2NbvS8g1iPZmt93dcFW",
       "role": "officer",
       "phone": "+91 98300 10022",
       "ward": "West Bengal State Jurisdiction",
@@ -1598,14 +1598,14 @@
       "accountStatus": "Active",
       "category": "Food & Public Distribution",
       "created_at": "2026-12-04T10:52:32.508Z",
-      "updated_at": "2026-12-04T10:52:32.508Z"
+      "updated_at": "2026-12-05T09:39:21.214Z"
     },
     {
       "id": 302,
       "name": "Advocate Snehasis Dey",
       "email": "demo.csa@civicpulse.gov.in",
       "officer_id": "DEMO-CSA-023",
-      "password_hash": "$2b$10$PH5PvSYI3st8.q7gVz/qheOSS/sgpQNz95gFThl5rRS/BJ/fghCtS",
+      "password_hash": "$2b$10$aPhQFz8MRocgiL2wQikaNuX8XszVj65aGe3R8CS1jGgvTMDMNW7r.",
       "role": "officer",
       "phone": "+91 98300 10023",
       "ward": "West Bengal State Jurisdiction",
@@ -1615,14 +1615,14 @@
       "accountStatus": "Active",
       "category": "Consumer Affairs",
       "created_at": "2026-12-04T10:52:32.582Z",
-      "updated_at": "2026-12-04T10:52:32.582Z"
+      "updated_at": "2026-12-05T09:39:21.280Z"
     },
     {
       "id": 303,
       "name": "Dr. Kaushik Maitra",
       "email": "demo.eds@civicpulse.gov.in",
       "officer_id": "DEMO-EDS-024",
-      "password_hash": "$2b$10$1z1MwWXhV6thIQLS5NUVV.OPpnoXodNgkGIkerdn1H1lxTzdTESKS",
+      "password_hash": "$2b$10$MpYIOxAf72RKG6fL9jDrSuTjVy7ZafuJDeZPcsuEpNvfMmh7aPgZK",
       "role": "officer",
       "phone": "+91 98300 10024",
       "ward": "West Bengal State Jurisdiction",
@@ -1632,14 +1632,14 @@
       "accountStatus": "Active",
       "category": "Education – Schools",
       "created_at": "2026-12-04T10:52:32.676Z",
-      "updated_at": "2026-12-04T10:52:32.676Z"
+      "updated_at": "2026-12-05T09:39:21.345Z"
     },
     {
       "id": 304,
       "name": "Prof. Debabrata Roy",
       "email": "demo.hed@civicpulse.gov.in",
       "officer_id": "DEMO-HED-025",
-      "password_hash": "$2b$10$xiokxkw1ncY5sNkgfadRb.8c4hN1HvN1DJ2YrBA0vehNfAwyAi3WO",
+      "password_hash": "$2b$10$9EDAXxutDHCiLN5J1BJ5ve1bOvcXD6d5vpp4IrhN6jSZpZbzIWmSS",
       "role": "officer",
       "phone": "+91 98300 10025",
       "ward": "West Bengal State Jurisdiction",
@@ -1649,14 +1649,14 @@
       "accountStatus": "Active",
       "category": "Higher Education",
       "created_at": "2026-12-04T10:52:32.768Z",
-      "updated_at": "2026-12-04T10:52:32.769Z"
+      "updated_at": "2026-12-05T09:39:21.410Z"
     },
     {
       "id": 305,
       "name": "Officer Tanuja Mitra",
       "email": "demo.lbe@civicpulse.gov.in",
       "officer_id": "DEMO-LBE-026",
-      "password_hash": "$2b$10$ooerwanUl0ZJX8gf8S0cjuoCfm6o/NKtFitI1zyuMKNMINczPq/5W",
+      "password_hash": "$2b$10$6XVH0i1XmQFj9iVAl30RXu5trvd.rIW4HNVQsnl7tiEVYiqZp6cM.",
       "role": "officer",
       "phone": "+91 98300 10026",
       "ward": "West Bengal State Jurisdiction",
@@ -1666,14 +1666,14 @@
       "accountStatus": "Active",
       "category": "Labour & Employment",
       "created_at": "2026-12-04T10:52:32.836Z",
-      "updated_at": "2026-12-04T10:52:32.836Z"
+      "updated_at": "2026-12-05T09:39:21.477Z"
     },
     {
       "id": 306,
       "name": "Dr. Partha Sarathi Roy",
       "email": "demo.agr@civicpulse.gov.in",
       "officer_id": "DEMO-AGR-027",
-      "password_hash": "$2b$10$tYtY/a0iyITdIPgXINeKsOvbYcXqHX9/K7PFKnmqjXYSRauZd.9aC",
+      "password_hash": "$2b$10$UePY0vUHV.ZHWwvmsD2VsemmRhtF80RaBzyRs2XC84CovUOauB5Pe",
       "role": "officer",
       "phone": "+91 98300 10027",
       "ward": "West Bengal State Jurisdiction",
@@ -1683,14 +1683,14 @@
       "accountStatus": "Active",
       "category": "Agriculture",
       "created_at": "2026-12-04T10:52:32.921Z",
-      "updated_at": "2026-12-04T10:52:32.921Z"
+      "updated_at": "2026-12-05T09:39:21.551Z"
     },
     {
       "id": 307,
       "name": "Dr. Sujit Karmakar",
       "email": "demo.anr@civicpulse.gov.in",
       "officer_id": "DEMO-ANR-028",
-      "password_hash": "$2b$10$1gRf1bj1kalQx.25YFl5zu3qiVb7HkhHi4zS4seAGrzc1Li30YvI2",
+      "password_hash": "$2b$10$hHytHzJRV.t917aYJQLmj.70hYSWLV6yqhcMbWxl.fzTTQmtf/MEO",
       "role": "officer",
       "phone": "+91 98300 10028",
       "ward": "West Bengal State Jurisdiction",
@@ -1700,14 +1700,14 @@
       "accountStatus": "Active",
       "category": "Animal Resources",
       "created_at": "2026-12-04T10:52:33.008Z",
-      "updated_at": "2026-12-04T10:52:33.008Z"
+      "updated_at": "2026-12-05T09:39:21.620Z"
     },
     {
       "id": 308,
       "name": "DFO R. K. Singh",
       "email": "demo.fwl@civicpulse.gov.in",
       "officer_id": "DEMO-FWL-029",
-      "password_hash": "$2b$10$4A63xD4kSka289vIQWA6HOMfxLK9mR9Jx6/9F47ziIg/3KcfMdQiq",
+      "password_hash": "$2b$10$D16XHS1OEwI64YKJ3hvhyuQ/P9ey77p9GgOplh31TiYasvDFPNNV6",
       "role": "officer",
       "phone": "+91 98300 10029",
       "ward": "West Bengal State Jurisdiction",
@@ -1717,14 +1717,14 @@
       "accountStatus": "Active",
       "category": "Forest & Wildlife",
       "created_at": "2026-12-04T10:52:33.080Z",
-      "updated_at": "2026-12-04T10:52:33.080Z"
+      "updated_at": "2026-12-05T09:39:21.686Z"
     },
     {
       "id": 309,
       "name": "Deputy Commissioner P. K. Mallick",
       "email": "demo.pga@civicpulse.gov.in",
       "officer_id": "DEMO-PGA-030",
-      "password_hash": "$2b$10$b04ifzQXcScUk3fslI1J/uSlus1CH3y.nGYPO1wvt1SoiFgRuuc.C",
+      "password_hash": "$2b$10$47R/GKqMSFqzp8Eyzc3LBuTqlbIoS/3fPnAoo0A1hl/nFPEMStAjG",
       "role": "officer",
       "phone": "+91 98300 10030",
       "ward": "West Bengal State Jurisdiction",
@@ -1734,7 +1734,7 @@
       "accountStatus": "Active",
       "category": "Public Grievance / General Administration",
       "created_at": "2026-12-04T10:52:33.171Z",
-      "updated_at": "2026-12-04T10:52:33.171Z"
+      "updated_at": "2026-12-05T09:39:21.754Z"
     }
   ],
   "complaints": [
@@ -12874,7 +12874,7 @@
       "id": 258,
       "__v": 0,
       "created_at": "2026-12-04T01:53:14.107Z",
-      "is_read": false,
+      "is_read": 1,
       "link": "/complaints/25",
       "message": "Field Officer Inspector Rajesh Verma verified your emergency complaint #CMP-2026-93598. Response crew deployed under 24-hour SLA.",
       "title": "Emergency Hazard Confirmed 🚨",
@@ -12946,7 +12946,7 @@
       "id": 264,
       "__v": 0,
       "created_at": "2026-12-04T01:53:21.914Z",
-      "is_read": false,
+      "is_read": 1,
       "link": "/complaints/25",
       "message": "Officer Inspector Rajesh Verma is actively working on your complaint #CMP-2026-93598.",
       "title": "Work in Progress 🔧",
@@ -12960,7 +12960,7 @@
       "message": "Your complaint #CMP-2026-82796 (Women & Child Safety - CRITICAL Priority) has been received.",
       "link": "/complaints/37",
       "type": "success",
-      "is_read": 0,
+      "is_read": 1,
       "created_at": "2026-12-04T10:57:25.788Z"
     },
     {
@@ -13030,7 +13030,7 @@
       "message": "Your complaint #CMP-2026-82796 exceeded resolution SLA and was automatically escalated to Department Head.",
       "link": "/complaints/37",
       "type": "warning",
-      "is_read": 0,
+      "is_read": 1,
       "created_at": "2026-12-04T10:57:33.805Z"
     },
     {

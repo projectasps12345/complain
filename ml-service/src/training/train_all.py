@@ -4,6 +4,7 @@ import json
 import joblib
 import pandas as pd
 import numpy as np
+from typing import Any, Dict, List, cast
 from sklearn.model_selection import train_test_split
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
@@ -15,7 +16,9 @@ from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
 if sys.platform == 'win32':
     try:
-        sys.stdout.reconfigure(encoding='utf-8')
+        reconfigure = getattr(sys.stdout, 'reconfigure', None)
+        if callable(reconfigure):
+            reconfigure(encoding='utf-8')
     except Exception:
         pass
 
@@ -79,11 +82,15 @@ def _infer_priority_fields(text: str, category: str):
         return "LOW", "Low", "Residential", 25, 3.5
     return "MEDIUM", "Medium", "Residential", 50, 2.5
 
-def _build_text_union(max_word=15000, max_char=15000):
-    return FeatureUnion([
+def _to_py_int(value: Any) -> int:
+    return int(value)
+
+def _build_text_union(max_word: int = 15000, max_char: int = 15000) -> FeatureUnion:
+    transformer_list: Any = [
         ('word', TfidfVectorizer(ngram_range=(1, 2), token_pattern=r'(?u)\b\w+\b', max_features=max_word, sublinear_tf=True)),
         ('char', TfidfVectorizer(analyzer='char_wb', ngram_range=(3, 5), max_features=max_char, sublinear_tf=True)),
-    ])
+    ]
+    return FeatureUnion(transformer_list)
 
 def train_all_models():
     data_path = os.path.join(current_dir, "../../data/civic_complaints_dataset.csv")
@@ -106,7 +113,7 @@ def train_all_models():
         eval_df = pd.read_csv(eval_path, encoding='utf-8')
         eval_texts = set(eval_df['complaint_text'].fillna('').str.strip().str.lower())
 
-    extra_rows = []
+    extra_rows: List[Dict[str, Any]] = []
     if os.path.exists(v2_path):
         df_v2 = pd.read_csv(v2_path, encoding='utf-8')
         df_v2 = df_v2[df_v2['split'].fillna('train') == 'train']
@@ -180,12 +187,12 @@ def train_all_models():
         print(f"{p}: {prio_counts.get(p, 0)} samples")
     print("==================================================\n")
     
-    metrics = {
+    metrics: Dict[str, Any] = {
         "dataset_summary": {
             "total_samples": len(df),
-            "num_categories": int(df['category'].nunique()),
-            "num_subcategories": int(df['subcategory'].nunique() if 'subcategory' in df.columns else 0),
-            "priority_distribution": {p: int(prio_counts.get(p, 0)) for p in ["LOW", "MEDIUM", "HIGH", "CRITICAL"]}
+            "num_categories": _to_py_int(df['category'].nunique()),
+            "num_subcategories": _to_py_int(df['subcategory'].nunique() if 'subcategory' in df.columns else 0),
+            "priority_distribution": {p: _to_py_int(prio_counts.get(p, 0)) for p in ["LOW", "MEDIUM", "HIGH", "CRITICAL"]}
         }
     }
     
@@ -209,7 +216,10 @@ def train_all_models():
     y_cat_pred = cat_pipeline.predict(X_test)
     y_cat_proba = cat_pipeline.predict_proba(X_test)
     
-    cat_report = classification_report(y_test, y_cat_pred, output_dict=True, zero_division=0)
+    cat_report: Dict[str, Any] = cast(
+        Dict[str, Any],
+        classification_report(y_test, y_cat_pred, output_dict=True, zero_division=0)
+    )
     cat_cm = confusion_matrix(y_test, y_cat_pred, labels=cat_pipeline.classes_)
     
     # Calculate top-3 accuracy
@@ -237,7 +247,7 @@ def train_all_models():
         ("Street Lighting & Electrical", "Electricity & Power"),
         ("Building & Municipal Engineering", "Roads & Public Works")
     ]
-    pairwise_inspection = {}
+    pairwise_inspection: Dict[str, Any] = {}
     for c1, c2 in confusion_pairs:
         if c1 in class_to_idx and c2 in class_to_idx:
             i1, i2 = class_to_idx[c1], class_to_idx[c2]
@@ -248,7 +258,7 @@ def train_all_models():
                 f"{c2} total test samples": int(cat_cm[i2].sum()),
             }
     
-    per_class_metrics = {}
+    per_class_metrics: Dict[str, Any] = {}
     for c in cat_pipeline.classes_:
         if c in cat_report:
             per_class_metrics[c] = {
@@ -290,7 +300,10 @@ def train_all_models():
         ])
         sub_pipeline.fit(X_sub_train, y_sub_train)
         y_sub_pred = sub_pipeline.predict(X_sub_test)
-        sub_report = classification_report(y_sub_test, y_sub_pred, output_dict=True, zero_division=0)
+        sub_report: Dict[str, Any] = cast(
+            Dict[str, Any],
+            classification_report(y_sub_test, y_sub_pred, output_dict=True, zero_division=0)
+        )
         print(f"Subcategory Model Accuracy: {sub_report['accuracy'] * 100:.2f}%")
         
         joblib.dump(sub_pipeline, os.path.join(models_dir, "subcategory_model.joblib"))
@@ -301,7 +314,7 @@ def train_all_models():
         }
         
         # Save subcategories taxonomy mapping
-        taxonomy = {}
+        taxonomy: Dict[str, List[str]] = {}
         for cat, grp in df.groupby('category'):
             taxonomy[cat] = sorted(list(grp['subcategory'].unique()))
         with open(os.path.join(models_dir, "taxonomy.json"), "w", encoding='utf-8') as f:
@@ -346,7 +359,10 @@ def train_all_models():
     priority_pipeline.fit(X_p_train, y_p_train)
     y_p_pred = priority_pipeline.predict(X_p_test)
     
-    p_report = classification_report(y_p_test, y_p_pred, output_dict=True, zero_division=0)
+    p_report: Dict[str, Any] = cast(
+        Dict[str, Any],
+        classification_report(y_p_test, y_p_pred, output_dict=True, zero_division=0)
+    )
     p_cm = confusion_matrix(y_p_test, y_p_pred, labels=["LOW", "MEDIUM", "HIGH", "CRITICAL"])
     
     print("\n==================================================")
@@ -439,10 +455,13 @@ def train_all_models():
         X_eval = eval_df['complaint_text'].fillna('').apply(clean_text)
         y_eval = eval_df['expected_category'].map(lambda c: DEPARTMENT_NAME_NORMALIZATION.get(str(c), str(c)))
         y_eval_pred = cat_pipeline.predict(X_eval)
-        eval_report = classification_report(y_eval, y_eval_pred, output_dict=True, zero_division=0)
+        eval_report: Dict[str, Any] = cast(
+            Dict[str, Any],
+            classification_report(y_eval, y_eval_pred, output_dict=True, zero_division=0)
+        )
         print(f"\nHeld-out Evaluation Set ({len(eval_df)} unseen samples) Accuracy: {eval_report['accuracy'] * 100:.2f}% | Macro F1: {eval_report['macro avg']['f1-score'] * 100:.2f}%")
         metrics["heldout_evaluation"] = {
-            "samples": int(len(eval_df)),
+            "samples": len(eval_df),
             "accuracy": round(eval_report['accuracy'] * 100, 2),
             "macro_f1": round(eval_report['macro avg']['f1-score'] * 100, 2)
         }
